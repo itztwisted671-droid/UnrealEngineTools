@@ -193,68 +193,22 @@ Reading it:
 - Three rows are `present`. `getElementByOffsetExact` is `nil` as a global and still `present`, because it is a method on the structure element rather than a global function; the probe reads it where it lives, so the raw-globals list is expected to show `nil` for it.
 - `DoNotAutoExpand` stays `unknown` in this log, for the reason 5.3 gives: the element accepted the invented property name as readily as the real one, so the control is `NOT CONFIRMED` and neither write proves anything. Its name is in the 7.7 binary, but `celua.txt` does not document it. That is exactly why it is no longer listed as a requirement and appears only as the self-test's advisory line.
 - Both guards are quiet (`true` for the scanner list, `true` for the dissect list). No load-time dialog fired, but that zero is inferred, not counted: this capture has no dialog tally like 5.5's `dialogs total=2`, so it rests on the absence of any `[messageDialog]` line. The 2026-12-02 run in 5.4.1 counts it instead: `dialogs total=0`.
+- The `scanner guard -> true / true` line is the one value in this block that nothing in this repo backs. Its own `type CheckUEAPIStatus=function:` line rules out the three scanner versions before `0b234f8`, none of which define `CheckUEAPIStatus`; from `0b234f8` on, `CheckUEAPIPreflight` returns a single `true` on success, so a `tostring` of its second value prints `nil`, as 5.4.1 shows. No committed version of the scripts can put `true` there, so the second value is unattributed: it came from a guard line in a driver that was not kept, and it is not evidence about the return shape. The verdict `true` is the part both runs agree on.
 - This is the only measured build that has the APIs. At the time of the run it reported three `present` and `DoNotAutoExpand unknown`, because the property write cannot separate a real member from an invented one; the list now names only the three APIs that can be confirmed.
 
 The output for the current list, run on that same build, is 5.4.1; 5.5 is the measured run on 7.5, where the same list reports every API missing.
 
 ### 5.4.1 Current list, run on the same build
 
-`tests/autorun/preflight_driver.lua` as it now stands, run through `autorun` on 7.7.0.10621 on 2026-12-02 with nothing attached. The full log is committed as `logs/7.7.0.10621-2026-12-02.log`, and the script hashes it ran under match `tests/autorun/script-hashes.txt`.
+`tests/autorun/preflight_driver.lua` as it now stands, run through `autorun` on 7.7.0.10621 on 2026-12-02 with nothing attached: the log is `logs/7.7.0.10621-2026-12-02.log`, committed under the hashes in `tests/autorun/script-hashes.txt`. It is not quoted a second time; against the block above it differs only here:
 
-```
-ce=7.7
-_VERSION=Lua 5.3
-scanner load ok=true err=nil
-type CheckUEAPIStatus=function: 0000000015328870 type CheckUEAPIPreflight=function: 0000000015175170
-dialogs after scanner load=0
-raw globals:
-  enumSectionsOfModule                function
-  registerStructureDissectOverride2   function
-  getElementByOffsetExact             nil
-  DoNotAutoExpand                     nil
-statuses:
-  enumSectionsOfModule                present
-  registerStructureDissectOverride2   present
-  getElementByOffsetExact             present
-  DoNotAutoExpand                     unknown
-scanner guard -> true / nil
-dissect guard -> true / nil
-dissect load ok=true err=nil
-dialogs after dissect load=0
-dissect registration:
-  call ok=true returned=nil / nil
-  dialogs after registration attempt=0
-self-test:
-[print] UE API pre-flight self-test
-[print] Cheat Engine: 7.7.0.10621
-[print] 
-[print]   enumSectionsOfModule             present
-[print]   registerStructureDissectOverride2 present
-[print]   getElementByOffsetExact          present
-[print]   control: unknown names raise     NOT CONFIRMED
-[print] 
-[print]   UEInfoScanner guard: ok
-[print]   UEInfoStructureDissect guard: ok
-[print]   note: the control failed, so the member rows rest on nil answers rather than the object refusing unknown names
-[print]   note: DoNotAutoExpand is set best-effort by UEInfoStructureDissect.LUA and is not checked: it is a property, and a build that accepts any property name cannot confirm it
-self-test ok=true err=nil
-dialogs total=0
-element write control:
-  createStructure ok=true type=userdata
-  addElement ok=true type=userdata
-  write bogus name ok=true err=nil
-  write DoNotAutoExpand ok=true err=nil
-done
-```
+- No `DoNotAutoExpand` row, and no guard line naming it. The self-test prints one advisory line instead: the property is set best-effort and not checked, because an element accepts an invented property name as readily as the real one.
+- Sections the block above does not have, all reporting cleanly: `dialogs after scanner load=0`, `dissect load ok=true err=nil`, `dialogs after dissect load=0`, and `dissect registration` (`call ok=true returned=nil`, no dialog).
+- `dialogs total=0`. The zero in the block above is inferred from a missing line; here it is a counted tally of `messageDialog` calls.
+- Both guard lines read `true / nil` instead of `true / true`. `nil` is what the current scanner returns as its second value; see the note on that line above.
+- `ce=7.7`, `_VERSION=Lua 5.3`, three `present` rows and the element write control (`createStructure ok=true`, `addElement ok=true`, `write bogus name ok=true`) match the block above.
 
-Reading it:
-
-- The three listed APIs read `present`, and no row is spent on `DoNotAutoExpand`: the trimmed list asks only what the element write can separate.
-- `dialogs total=0` is counted here rather than inferred — the driver tallies `messageDialog` calls, so both guards being quiet is measured.
-- The `dissect registration` section does not appear in the archived block: `registerUEngineStructureLookupCallbacks` returns `nil` with no dialog when nothing is attached.
-- The guard lines read `true / nil` here, where the archived block reads `true / true` — same build and same call, so the archived run's scripts differ from these hashes in a way its block does not record. The verdict is `true` either way.
-- The self-test's advisory line carries 5.3's reasoning about `DoNotAutoExpand` instead of a row.
-- Nothing was attached for this run, so 5.2 steps 2-5 still have no measurement behind them.
+Nothing was attached for this run, so 5.2 steps 2-5 still have no measurement behind them.
 
 ### 5.5 Measured: Cheat Engine 7.5.0.7721
 
