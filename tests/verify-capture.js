@@ -247,15 +247,24 @@ const CLAIM_RULES = [
     match: (bullet) => bullet.match(/Both guards refuse on this build and name only what their caller needs: the scanner asks for `([^`]+)`, the dissect guard for `([^`]+)` and `([^`]+)`/i),
     run: ([, only, first, second], { label, own, check }) => {
       const verdictOf = (line) => (line === null ? null : line.split(' / ')[0]);
-      const namesIn = (line) => (line === null ? '' : line.split(' / ').slice(1).join(' / '));
+      // A guard names its APIs as the comma-separated list in the sentence it returns, so each name is
+      // compared whole: 'enumSectionsOfModule' is not named just because 'enumSectionsOfModuleEx' is.
+      const namedBy = (line) => {
+        if (line === null) return [];
+        const listed = line.split(' / ').slice(1).join(' / ').match(/missing: (.+?)\.\s/);
+        return listed ? listed[1].split(',').map((name) => name.trim()).filter(Boolean) : [];
+      };
+      const named = (names) => (names.length ? names.join(', ') : 'names nothing');
       const scanner = guardTail(own, 'scanner');
       const dissect = guardTail(own, 'dissect');
+      const scannerNames = namedBy(scanner);
+      const dissectNames = namedBy(dissect);
       check(label + ': the scanner guard refuses', verdictOf(scanner) === 'false', scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
-      check(label + ': the scanner guard asks for ' + only, namesIn(scanner).includes(only), namesIn(scanner) || 'names nothing');
-      check(label + ': the scanner guard asks for nothing else', !namesIn(scanner).includes(first) && !namesIn(scanner).includes(second), namesIn(scanner));
+      check(label + ': the scanner guard asks for ' + only, scannerNames.includes(only), named(scannerNames));
+      check(label + ': the scanner guard asks for nothing else', !scannerNames.includes(first) && !scannerNames.includes(second), named(scannerNames));
       check(label + ': the dissect guard refuses', verdictOf(dissect) === 'false', dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
-      check(label + ': the dissect guard asks for ' + first + ' and ' + second, namesIn(dissect).includes(first) && namesIn(dissect).includes(second), namesIn(dissect) || 'names nothing');
-      check(label + ': the dissect guard asks for nothing else', !namesIn(dissect).includes(only), namesIn(dissect));
+      check(label + ': the dissect guard asks for ' + first + ' and ' + second, dissectNames.includes(first) && dissectNames.includes(second), named(dissectNames));
+      check(label + ': the dissect guard asks for nothing else', !dissectNames.includes(only), named(dissectNames));
     },
   },
   {
@@ -326,30 +335,36 @@ const CLAIM_RULES = [
     },
   },
   {
-    name: 'a quoted literal is in the capture its sentence names',
-    // A literal quoted as a capture line has to be in whichever capture its sentence names. This is
-    // the broad rule, so it reports how many literals it checked: a bullet of nothing but plain
-    // words must stay unrecognised rather than be waved through by the backticks it does not have.
+    name: 'a quoted literal is in the capture it cites, or in its own section\'s',
+    // A literal quoted as a capture line is looked for in the capture its section describes, unless
+    // it cites another one: `dialogs total=2` (5.5) has to be in 5.5's block. The citation is the
+    // only thing that moves the target, so a quote of another run says which run it is, and a
+    // sentence that merely mentions one cannot re-aim it. This is also the broad rule, so it reports
+    // how many literals it checked: a bullet of nothing but plain words must stay unrecognised
+    // rather than be waved through by the backticks it does not have.
     match: (bullet) => bullet.match(/`[^`]+`/),
     run: (_, { bullet, label, own, check, targetOf }) => {
       let checked = 0;
-      for (const sentence of bullet.split(/(?<=\.)\s+/)) {
-        const target = targetOf(sentence);
-        for (const literal of [...sentence.matchAll(/`([^`]+)`/g)].map((m) => m[1])) {
-          if (literal.includes('=') || literal.includes(' -> ')) {
-            checked++;
-            const found = target.lines.some((line) => line.includes(literal));
-            check(label + ': ' + target.name + ' has ' + literal, found, found ? '' : 'not there');
-          } else if (/^\S+ \S+$/.test(literal)) {
-            checked++;
-            // A two-word literal is a member row ('DoNotAutoExpand unknown'), a section label
-            // ('dissect registration') or a value quoted from one ('NOT CONFIRMED').
-            const [namePart, valuePart] = literal.split(' ');
-            const asSection = own.some((line) => line.trim() === literal + ':');
-            const asRow = hasRow(own, namePart, valuePart);
-            const found = asSection || asRow || own.some((line) => line.includes(literal));
-            check(label + ': the capture has ' + literal, found, found ? '' : 'not there');
-          }
+      for (const [, literal, cited] of bullet.matchAll(/`([^`]+)`(?: \(([\d.]+)\))?/g)) {
+        const target = targetOf(cited);
+        if (!target) {
+          checked++;
+          check(label + ': the citation names a capture the verifier knows', false, '(' + cited + ') is neither 5.4.1 nor 5.5');
+          continue;
+        }
+        if (literal.includes('=') || literal.includes(' -> ')) {
+          checked++;
+          const found = target.lines.some((line) => line.includes(literal));
+          check(label + ': ' + target.name + ' has ' + literal, found, found ? '' : 'not there');
+        } else if (/^\S+ \S+$/.test(literal)) {
+          checked++;
+          // A two-word literal is a member row ('DoNotAutoExpand unknown'), a section label
+          // ('dissect registration') or a value quoted from one ('NOT CONFIRMED').
+          const [namePart, valuePart] = literal.split(' ');
+          const asSection = own.some((line) => line.trim() === literal + ':');
+          const asRow = hasRow(own, namePart, valuePart);
+          const found = asSection || asRow || own.some((line) => line.includes(literal));
+          check(label + ': the capture has ' + literal, found, found ? '' : 'not there');
         }
       }
       return checked;
@@ -369,9 +384,9 @@ function checkRulesUsed(bullets) {
 }
 
 // Holds a section's prose to the capture it quotes, so a rewrite of either side has to agree with
-// the other. A literal in a sentence that names 5.5 is checked against 5.5's block, one that names
-// 5.4.1 or the 2026-12-02 run against the log under judgement; the rest are checked against the
-// section's own block. Negatives ('this capture has no dialog tally') always describe that block.
+// the other. A literal is checked against the capture its section describes, unless it cites another
+// one - `dialogs total=2` (5.5) - in which case that capture is the one it has to be in. Negatives
+// ('this capture has no dialog tally') always describe the section's own block.
 // A self-test row is a member listing ('[print]   name   present'); the advisory note that mentions
 // a name is not a row, which is the distinction 5.4.1's first bullet draws.
 function checkClaims(options) {
@@ -380,10 +395,14 @@ function checkClaims(options) {
     fail(label + ': has bullets to check', 'no bullets found under ' + label);
     return;
   }
-  const targetOf = (sentence) => {
-    if (/5\.5/.test(sentence)) return { lines: blocks['5.5'] || [], name: 'the 5.5 block' };
-    if (/5\.4\.1|2026-12-02/.test(sentence)) return { lines: log, name: 'the committed log' };
-    return { lines: own, name: ownName };
+  // The capture a literal is checked against: the section's own, or the one it cites in parentheses
+  // right after it. Nothing is read out of the sentence's wording, so a passing mention of 5.5 cannot
+  // move where a literal is looked for; a citation naming an unknown capture is reported, not ignored.
+  const targetOf = (cited) => {
+    if (cited === undefined) return { lines: own, name: ownName };
+    if (cited === '5.5') return { lines: blocks['5.5'] || [], name: 'the 5.5 block' };
+    if (cited === '5.4.1') return { lines: log, name: 'the committed log' };
+    return null;
   };
 
   for (const bullet of bullets) {

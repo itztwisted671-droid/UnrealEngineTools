@@ -185,7 +185,9 @@ when it does not, 2 on bad usage.
 `--claims` holds the bullets under 5.4, 5.4.1 and 5.5 to the captures they quote. 5.4's bullets are
 checked against the block they sit under (there is no log file for that older run), 5.4.1's against
 the log passed on the command line, 5.5's against the block it sits under (7.5 has no log file
-either), and a sentence that names 5.5 or "5.4.1" is checked against that capture instead. A
+either), and a literal that cites another capture - `` `dialogs total=2` (5.5) `` - is checked against
+that one instead, while a literal with no citation is checked against its own section's capture, so a
+passing mention of another section cannot re-aim one. A
 backticked capture line must appear, both guard readings must match the guard lines, the number in
 "three `present` rows" must match the rows, a member row or section label must exist, and a name
 5.4.1 says has no row and no guard line must have neither — the advisory note that mentions it is

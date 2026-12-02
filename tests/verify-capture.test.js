@@ -187,6 +187,18 @@ try {
   const staleRule = claims(rewritten('stale-rule', 'Both guards are quiet (`true` for the scanner list, `true` for the dissect list).', 'Both guards are quiet.'));
   check('a rule no bullet uses fails', staleRule.code === 1, 'exit=' + staleRule.code);
   check('it names the rule nothing uses', /FAIL a bullet uses the rule for 5\.4: both guards are quiet, each with its own verdict: no bullet under 5\.4, 5\.4\.1 or 5\.5 matches it/.test(staleRule.out), staleRule.out);
+
+  // --- a literal's target is the citation, not the wording -----------------
+  // A passing mention of 5.5 used to re-aim the literal at 5.5's block, which then passed.
+  const bareMention = claims(rewritten('bare-mention', '`dialogs total=2` (5.5)', '5.5, `dialogs total=2`'));
+  check('a bare mention of 5.5 does not move a literal', bareMention.code === 1, 'exit=' + bareMention.code);
+  check('it looks for the literal in the section it is in', /FAIL 5\.4: its own block has dialogs total=2: not there/.test(bareMention.out), bareMention.out);
+
+  // --- names are compared whole --------------------------------------------
+  // 'enumSectionsOfModuleEx' used to satisfy the bullet's 'enumSectionsOfModule' by substring.
+  const prefixName = claims(rewritten('prefix-name', 'scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModule. Update', 'scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModuleEx. Update'));
+  check('a longer name does not satisfy a shorter one', prefixName.code === 1, 'exit=' + prefixName.code);
+  check('it reports the names the guard really gives', /FAIL 5\.5: the scanner guard asks for enumSectionsOfModule: enumSectionsOfModuleEx/.test(prefixName.out), prefixName.out);
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }
