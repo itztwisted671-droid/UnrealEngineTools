@@ -153,6 +153,31 @@ try {
   const driftedBlock = claims(rewritten('drifted-block', 'scanner guard -> true / true', 'scanner guard -> true / nil'));
   check('5.4: a block that no longer matches its note fails', driftedBlock.code === 1, 'exit=' + driftedBlock.code);
   check('5.4: it names the line that went missing', /FAIL 5\.4: its own block has scanner guard -> true \/ true: not there/.test(driftedBlock.out), driftedBlock.out);
+
+  // --- 5.5's claims, held to the block it quotes (7.5 has no log file) -----
+  check('5.5: both guards are read from its block', /ok {3}5\.5: the scanner guard asks for enumSectionsOfModule/.test(agreement.out), agreement.out);
+  check('5.5: the registration call is read from its block', /ok {3}5\.5: the registration attempt returned nil/.test(agreement.out), agreement.out);
+  check('5.5: every bullet is recognised', (agreement.out.match(/ok {3}5\.5: this bullet is checked by a rule/g) || []).length === 6, agreement.out);
+
+  const wrongDialogs55 = claims(rewritten('wrong-dialogs-55', 'Two dialogs, at two different moments', 'Three dialogs, at three different moments'));
+  check('5.5: a rewritten dialog count fails', wrongDialogs55.code === 1, 'exit=' + wrongDialogs55.code);
+  check('5.5: it reads the tally', /FAIL 5\.5: the tally reads 3: reads dialogs total=2/.test(wrongDialogs55.out), wrongDialogs55.out);
+
+  const wrongRegistration = claims(rewritten('wrong-registration', 'the registration attempt returned `nil`', 'the registration attempt returned `done`'));
+  check('5.5: a rewritten registration result fails', wrongRegistration.code === 1, 'exit=' + wrongRegistration.code);
+  check('5.5: it reads the call line', /FAIL 5\.5: the registration attempt returned done: reads call ok=true returned=nil/.test(wrongRegistration.out), wrongRegistration.out);
+
+  const drifted55 = claims(rewritten('drifted-55', '\ndialogs total=2\n', '\ndialogs total=3\n'));
+  check('5.5: a block that no longer matches its note fails', drifted55.code === 1, 'exit=' + drifted55.code);
+  check('5.5: it names the tally that went missing', /FAIL 5\.5: the tally reads 2: reads dialogs total=3/.test(drifted55.out), drifted55.out);
+
+  const advisoryGone = claims(rewritten('advisory-gone', 'note: DoNotAutoExpand is set best-effort by UEInfoStructureDissect.LUA', 'note: the property is set best-effort by UEInfoStructureDissect.LUA'));
+  check('5.5: a block missing its advisory line fails', advisoryGone.code === 1, 'exit=' + advisoryGone.code);
+  check('5.5: it says the advisory line is gone', /FAIL 5\.5: an advisory line mentions DoNotAutoExpand: no such line/.test(advisoryGone.out), advisoryGone.out);
+
+  const orphan55 = claims(rewritten('orphan-55', '- `ce=7.51` is what', '- A reworded sentence with no claim in it.\n- `ce=7.51` is what'));
+  check('5.5: a bullet no rule understands fails', orphan55.code === 1, 'exit=' + orphan55.code);
+  check('5.5: it names the bullet that escaped', /FAIL 5\.5: this bullet is checked by a rule: no rule matched: A reworded sentence/.test(orphan55.out), orphan55.out);
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }

@@ -182,16 +182,22 @@ record, or one made before that line existed, fails the provenance checks; `--se
 judges the sections and the hash file alone and says so in its output. Exit 0 when it passes, 1
 when it does not, 2 on bad usage.
 
-`--claims` holds the bullets under 5.4 and 5.4.1 to the captures they quote. 5.4's bullets are
+`--claims` holds the bullets under 5.4, 5.4.1 and 5.5 to the captures they quote. 5.4's bullets are
 checked against the block they sit under (there is no log file for that older run), 5.4.1's against
-the log passed on the command line, and a sentence that names 5.5 or "5.4.1" is checked against
-that capture instead. A backticked capture line must appear, both guard readings must match the
-guard lines, the number in "three `present` rows" must match the rows, a member row or section
-label must exist, and a name 5.4.1 says has no row and no guard line must have neither — the
-advisory note that mentions it is not a row. Every bullet must also be recognised by one of those
-rules: a reworded or newly added one that matches none fails with `this bullet is checked by a
-rule`, instead of passing because nothing examined it. Rewrite a claim, the block, the log or a
-bullet and the check fails, so neither section can drift from what it quotes.
+the log passed on the command line, 5.5's against the block it sits under (7.5 has no log file
+either), and a sentence that names 5.5 or "5.4.1" is checked against that capture instead. A
+backticked capture line must appear, both guard readings must match the guard lines, the number in
+"three `present` rows" must match the rows, a member row or section label must exist, and a name
+5.4.1 says has no row and no guard line must have neither — the advisory note that mentions it is
+not a row. 5.5 adds the refusals it quotes: both guards must read `false`, each must name the APIs
+its own caller needs and not the other's, the self-test's printed version and "three `MISSING`"
+must match the block, the dialog count must equal both the `dialogs total=` tally and the number of
+`[messageDialog]` lines, `dialogs after dissect load` must hold the value the bullet gives, the
+`DoNotAutoExpand` advisory line must exist with no row, and the registration call must have returned
+the value quoted. Every bullet in all three sections must also be recognised by one of those rules:
+a reworded or newly added one that matches none fails with `this bullet is checked by a rule`,
+instead of passing because nothing examined it. Rewrite a claim, the block, the log or a bullet and
+the check fails, so no section can drift from what it quotes.
 
 `tests/run.sh` runs it on the committed 7.7 log with
 `--sections-only`, so the parser and the hash file cannot rot unnoticed, and then runs

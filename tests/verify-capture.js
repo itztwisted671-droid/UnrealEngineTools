@@ -5,6 +5,7 @@
 //   * script-hashes.txt still matches the files it names;
 //   * the run record beside the capture carries those same hashes, which is what ties the
 //     capture - driver included - to the scripts the file describes.
+// With --claims it also holds the bullets under 5.4, 5.4.1 and 5.5 to the capture each quotes.
 //
 //   node tests/verify-capture.js --capture logs/7.7.0.10621-2026-12-02.log --sections-only
 //   node tests/verify-capture.js --capture "%TEMP%\ue-preflight\run-capture-7.7-1.3528.txt"
@@ -44,7 +45,7 @@ function usage() {
   console.log('       --capture       the run-capture-*.txt to judge');
   console.log('       --run           the run.txt it belongs to (default: run.txt beside the capture)');
   console.log('       --sections-only judge the sections and the hash file, not the capture\'s provenance');
-  console.log('       --claims        hold the bullets under 5.4 and 5.4.1 to the captures they quote');
+  console.log('       --claims        hold the bullets under 5.4, 5.4.1 and 5.5 to the captures they quote');
   console.log('       --doc, --hashes override PREFLIGHT_VERIFY.md and script-hashes.txt');
 }
 
@@ -224,6 +225,84 @@ function checkClaims(options) {
       check(label + ': no messageDialog line appears', got.length === 0, got.join(' | '));
     }
 
+    // 5.5's bullets: the 7.5 run has no log file, so its own block is the only evidence there is.
+    const refusal = bullet.match(/Both guards refuse on this build and name only what their caller needs: the scanner asks for `([^`]+)`, the dissect guard for `([^`]+)` and `([^`]+)`/i);
+    if (refusal) {
+      matched++;
+      const [only, first, second] = [refusal[1], refusal[2], refusal[3]];
+      const verdictOf = (line) => (line === null ? null : line.split(' / ')[0]);
+      const namesIn = (line) => (line === null ? '' : line.split(' / ').slice(1).join(' / '));
+      const scanner = guardTail(own, 'scanner');
+      const dissect = guardTail(own, 'dissect');
+      check(label + ': the scanner guard refuses', verdictOf(scanner) === 'false', scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
+      check(label + ': the scanner guard asks for ' + only, namesIn(scanner).includes(only), namesIn(scanner) || 'names nothing');
+      check(label + ': the scanner guard asks for nothing else', !namesIn(scanner).includes(first) && !namesIn(scanner).includes(second), namesIn(scanner));
+      check(label + ': the dissect guard refuses', verdictOf(dissect) === 'false', dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
+      check(label + ': the dissect guard asks for ' + first + ' and ' + second, namesIn(dissect).includes(first) && namesIn(dissect).includes(second), namesIn(dissect) || 'names nothing');
+      check(label + ': the dissect guard asks for nothing else', !namesIn(dissect).includes(only), namesIn(dissect));
+    }
+
+    const moments = bullet.match(/(\w+) dialogs, at (\w+) different moments/i);
+    if (moments && NUMBERS[moments[1].toLowerCase()] && NUMBERS[moments[2].toLowerCase()]) {
+      matched++;
+      const want = NUMBERS[moments[1].toLowerCase()];
+      const atMoments = NUMBERS[moments[2].toLowerCase()];
+      check(label + ': ' + want + ' dialogs, ' + atMoments + ' moments', want === atMoments, want === atMoments ? '' : 'the sentence disagrees with itself');
+      const tally = own.find((line) => /^dialogs total=\d+$/.test(line));
+      const total = tally === undefined ? null : Number(tally.split('=')[1]);
+      check(label + ': the tally reads ' + want, total === want, tally === undefined ? 'no dialogs total= line' : 'reads ' + tally);
+      const raised = own.filter((line) => /^\[messageDialog\]/.test(line)).length;
+      check(label + ': ' + atMoments + ' dialog lines', raised === atMoments, raised === atMoments ? '' : 'the capture has ' + raised);
+      const atRegistration = own.find((line) => /^\s+dialogs after registration attempt=\d+$/.test(line));
+      const registrationTotal = atRegistration === undefined ? null : Number(atRegistration.split('=')[1]);
+      check(label + ': the registration attempt brings it to ' + atMoments, registrationTotal === atMoments, registrationTotal === atMoments ? '' : atRegistration === undefined ? 'no registration tally' : 'reads ' + atRegistration.trim());
+    }
+
+    const staysAt = bullet.match(/`([^`]+)` stays at (\d+)/);
+    if (staysAt) {
+      matched++;
+      const which = staysAt[1];
+      const want = Number(staysAt[2]);
+      const line = own.find((l) => l.startsWith(which + '='));
+      const got = line === undefined ? null : Number(line.slice(which.length + 1));
+      check(label + ': ' + which + ' stays at ' + want, got === want, got === want ? '' : line === undefined ? 'no such line' : 'reads ' + line);
+    }
+
+    const missingRows = bullet.match(/read (\w+) `MISSING`/i);
+    if (missingRows && NUMBERS[missingRows[1].toLowerCase()]) {
+      matched++;
+      const want = NUMBERS[missingRows[1].toLowerCase()];
+      const got = own.filter((line) => /^\[print\]\s+\S+\s+MISSING$/.test(line)).length;
+      check(label + ': ' + want + ' MISSING rows', got === want, got === want ? '' : 'the capture has ' + got);
+    }
+
+    const advisoryNote = bullet.match(/The `([A-Za-z0-9_]+)` advisory line is there and no row is/i);
+    if (advisoryNote) {
+      matched++;
+      const name = advisoryNote[1];
+      const rows = own.filter((line) => isRow(line) && line.includes(name));
+      const advice = own.filter((line) => /^\[print\]/.test(line) && !isRow(line) && line.includes(name));
+      check(label + ': no self-test row for ' + name, rows.length === 0, rows.join(' | '));
+      check(label + ': an advisory line mentions ' + name, advice.length > 0, advice.length > 0 ? '' : 'no such line');
+    }
+
+    const versionLine = bullet.match(/`Cheat Engine: ([\d.]+)`/);
+    if (versionLine) {
+      matched++;
+      const printed = '[print] Cheat Engine: ' + versionLine[1];
+      const found = own.some((line) => line.trim() === printed);
+      check(label + ': the self-test prints ' + versionLine[1], found, found ? '' : 'no ' + printed);
+    }
+
+    const registration = bullet.match(/the registration attempt returned `([^`]+)`/i);
+    if (registration) {
+      matched++;
+      const want = registration[1];
+      const line = own.find((l) => /^\s+call ok=\w+ returned=/.test(l));
+      const got = line === undefined ? null : line.trim().split('returned=')[1].split(' / ')[0];
+      check(label + ': the registration attempt returned ' + want, got === want, line === undefined ? 'no registration call line' : 'reads ' + line.trim());
+    }
+
     // A literal quoted as a capture line has to be in whichever capture its sentence names.
     for (const sentence of bullet.split(/(?<=\.)\s+/)) {
       const target = targetOf(sentence);
@@ -353,11 +432,13 @@ function main(argv) {
   const lastLine = lines.filter((line) => line.trim()).pop() || '';
   check('the capture ends with done', lastLine === 'done', lastLine === 'done' ? '' : 'last line: ' + lastLine);
 
-  // --- what 5.4 and 5.4.1 say their captures show ---------------------------
+  // --- what 5.4, 5.4.1 and 5.5 say their captures show ---------------------
   if (args.claims) {
     const block55 = fencedBlock(docText, '5.5 ');
     checkClaims({ label: '5.4.1', bullets: claimBullets(docText, /^5\.4\.1(\s|$)/), own: lines, ownName: 'the log', log: lines, blocks: { '5.5': block55 } });
     checkClaims({ label: '5.4', bullets: claimBullets(docText, /^5\.4\s/), own: fencedBlock(docText, '5.4 '), log: lines, blocks: { '5.5': block55 } });
+    // 7.5 has no log file, so 5.5's bullets are held to the block they sit under.
+    checkClaims({ label: '5.5', bullets: claimBullets(docText, /^5\.5(\s|$)/), own: block55, ownName: 'its own block', log: lines, blocks: { '5.5': block55 } });
   }
 
   // --- the hashes it claims ------------------------------------------------

@@ -27,8 +27,8 @@ fi
 # verify-capture.js judges a capture instead of a reader judging it: the archived 7.7 log is the
 # fixture, so this fails if the doc stops naming a section the driver prints, or the hash file
 # and the files it covers drift apart. Provenance is not checked here: the log has no run.txt.
-# --claims holds the bullets under 5.4.1 to that same log, so neither the prose nor the log can
-# drift without this failing.
+# --claims holds the bullets under 5.4, 5.4.1 and 5.5 to the capture each quotes, so neither the
+# prose nor the blocks and log can drift without this failing.
 "$run" verify-capture.js --capture ../logs/7.7.0.10621-2026-12-02.log --sections-only --claims
 # verify-capture.test.js builds a run record beside that same capture and covers the strict path:
 # a truthful record passes; an altered hash, a dropped entry, a record naming another capture and
