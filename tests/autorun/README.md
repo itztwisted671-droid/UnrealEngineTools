@@ -52,6 +52,12 @@ only works from inside `tests/autorun`, and it looks for Cheat Engine in the usu
 (or takes `-CheatEngine <path>`). Configured copies and the two logs go to
 `%TEMP%\ue-preflight` (`-OutDir` to change it), so a run leaves the working tree clean.
 
+It only ever stops the Cheat Engine it launched itself, by the PID it recorded, plus that
+process's children: a Cheat Engine window you already have open with your own table is left
+alone. If `-Force` replaced an autorun file that was already there, that file is copied into the
+run folder first and put back afterwards (the backup path is printed, in case a run is cut short
+before the restore).
+
 It refuses to attach unless the process command line has `-no-eac` **and** no `EasyAntiCheat`
 module is loaded: the flag alone has been seen with anti-cheat still live, and the module list
 only reads when elevated. Flags: `-DryRun` prints the configured lines and writes nothing,

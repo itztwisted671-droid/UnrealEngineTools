@@ -60,6 +60,30 @@ function Find-CheatEngine {
   return $null
 }
 
+# Stop only the process this script started. Anything else named
+# cheatengine-x86_64 belongs to whoever has it open, table and all.
+function Stop-ProcessTree {
+  param([int]$Id)
+  foreach ($c in (Get-CimInstance Win32_Process -Filter "ParentProcessId = $Id" -ErrorAction SilentlyContinue)) {
+    Stop-ProcessTree -Id ([int]$c.ProcessId)
+  }
+  Stop-Process -Id $Id -Force -ErrorAction SilentlyContinue
+}
+
+# Put back the autorun file this run displaced, or remove the copy it added.
+function Restore-AutorunCopy {
+  param([string]$Backup, [string]$Path, [bool]$HadOriginal)
+  if ($HadOriginal) {
+    if ($Backup -and (Test-Path -LiteralPath $Backup)) {
+      Copy-Item -LiteralPath $Backup -Destination $Path -Force
+      return 'restored the file that was here before'
+    }
+    return 'NOT RESTORED: the backup is gone'
+  }
+  if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }
+  return 'removed the copy this run installed'
+}
+
 $ce = Find-CheatEngine -Explicit $CheatEngine
 $autorun = if ($ce) { Join-Path (Split-Path -Parent $ce) 'autorun\zz_run_on_game.lua' } else { $null }
 
@@ -165,12 +189,22 @@ if ((Test-Path -LiteralPath $autorun) -and -not $Force) {
   exit 5
 }
 
+# An autorun file reached with -Force belongs to someone else until this run ends.
+$hadAutorun = Test-Path -LiteralPath $autorun
+$autorunBackup = $null
+if ($hadAutorun) {
+  $autorunBackup = Join-Path $OutDir ('autorun-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.lua')
+  Copy-Item -LiteralPath $autorun -Destination $autorunBackup -Force
+  Write-Host "existing autorun copy backed up to $autorunBackup"
+}
+
 Copy-Item -LiteralPath $wrapOut -Destination $autorun -Force
 Write-Host "== 3. installed autorun copy, starting Cheat Engine"
 if (Test-Path $capture) { Remove-Item $capture -Force }
 if (Test-Path $attach)  { Remove-Item $attach -Force }
 
 $ceProc = Start-Process -FilePath $ce -PassThru
+$ceId = $ceProc.Id
 $deadline = (Get-Date).AddSeconds(600)
 $finished = $false
 while ((Get-Date) -lt $deadline) {
@@ -188,11 +222,13 @@ while ((Get-Date) -lt $deadline) {
 Write-Host "capture finished=$finished"
 
 Start-Sleep -Seconds 2
-foreach ($p in (Get-Process -Name 'cheatengine-x86_64' -ErrorAction SilentlyContinue)) {
-  Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+if (Get-Process -Id $ceId -ErrorAction SilentlyContinue) {
+  Stop-ProcessTree -Id $ceId
+  Write-Host "stopped Cheat Engine pid $ceId and its children"
+} else {
+  Write-Host "Cheat Engine pid $ceId had already exited; nothing stopped"
 }
-Remove-Item -LiteralPath $autorun -Force -ErrorAction SilentlyContinue
-Write-Host "autorun copy removed: $(-not (Test-Path $autorun))"
+Write-Host ("autorun: " + (Restore-AutorunCopy -Backup $autorunBackup -Path $autorun -HadOriginal $hadAutorun))
 
 # --- 4. logs -----------------------------------------------------------------
 Write-Host "== 4. attach log ($attach)"
