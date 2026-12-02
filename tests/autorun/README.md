@@ -90,10 +90,15 @@ alone. If `-Force` replaced an autorun file that was already there, that file is
 run folder first and put back afterwards (the backup path is printed, in case a run is cut short
 before the restore).
 
-It refuses to attach unless the process command line has `-no-eac` **and** no `EasyAntiCheat`
-module is loaded: the flag alone has been seen with anti-cheat still live, and the module list
-only reads when elevated. Flags: `-DryRun` prints the configured lines and writes nothing,
-`-ConfigureOnly` writes them without launching Cheat Engine, `-Force` overrides the refusals.
+It refuses to attach unless three things hold: the command line has `-no-eac`; the module list was
+actually read — an empty list counts as unreadable, not clean, and shows no `EasyAntiCheat` module;
+and no `EasyAntiCheat*` service is live. The flag alone has been seen with anti-cheat still live,
+the module list only reads when elevated, and EOS ships anti-cheat as a driver whose module need not
+appear in the game process, so the service has to be part of the decision too. All three findings,
+including the service state, are written to `run.txt`. Flags: `-DryRun` prints the configured lines and writes nothing,
+`-ConfigureOnly` writes them without launching Cheat Engine, `-Force` overrides the refusals,
+`-Wait <seconds>` polls for the target instead of exiting 2 at once (default 0, so a run still fails
+fast unless asked otherwise; dry runs and configure-only runs never wait).
 Exit codes: 2 game missing or scripts missing, 3 not verifiably anti-cheat-free, 4 no Cheat Engine
 or no `autorun` folder, 5 `autorun` copy already present, 6 the run ended without `done`, 7 the
 `autorun` folder could not be put back the way it was found. Exit 7 wins over the capture result:

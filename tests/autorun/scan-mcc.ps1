@@ -14,17 +14,20 @@
     ... -DryRun          configure and print only, writes nothing, launches nothing
     ... -ConfigureOnly   write the configured copies, do not launch Cheat Engine
     ... -Target foo.exe -CheatEngine 'C:\path\to\cheatengine-x86_64.exe'
+    ... -Wait 180        wait for the game instead of exiting 2 straight away
 #>
 param(
   [string]$Target = 'MCC-Win64-Shipping.exe',
   [string]$CheatEngine,
   [string]$OutDir,
+  [int]$Wait = 0,
   [switch]$DryRun,
   [switch]$ConfigureOnly,
   [switch]$Force
 )
 
 $ErrorActionPreference = 'Continue'
+if ($Wait -lt 0) { $Wait = 0 }
 
 # --- paths, all derived at runtime -------------------------------------------
 $here = $PSScriptRoot
@@ -140,6 +143,7 @@ $record = [ordered]@{
   'target command line'  = $null
   'module list readable' = $null
   'EasyAntiCheat loaded' = $null
+  'EasyAntiCheat service' = $null
   'capture'              = '(not written: the run stopped before configuring)'
   'attach log'           = $attach
   'exit code'            = $null
@@ -188,8 +192,28 @@ Write-Host "== 1. target"
 $name = $Target -replace '\.exe$', ''
 $gameTag = 'unknown-game'
 $game = Get-Process -Name $name -ErrorAction SilentlyContinue | Select-Object -First 1
+
+# -Wait covers clicking Play just before starting this: poll instead of failing at once.
+# Dry runs and configure-only runs never wait, so they stay instant.
+if (-not $game -and $Wait -gt 0 -and -not ($DryRun -or $ConfigureOnly)) {
+  $waitStart = Get-Date
+  $waitDeadline = $waitStart.AddSeconds($Wait)
+  Write-Host "waiting up to $Wait s for $Target to appear"
+  $nextNotice = $waitStart.AddSeconds(15)
+  while (-not $game -and (Get-Date) -lt $waitDeadline) {
+    Start-Sleep -Seconds 2
+    $game = Get-Process -Name $name -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $game -and (Get-Date) -ge $nextNotice) {
+      Write-Host ("  still waiting ({0:N0}s of {1})" -f ((Get-Date) - $waitStart).TotalSeconds, $Wait)
+      $nextNotice = (Get-Date).AddSeconds(15)
+    }
+  }
+  if ($game) { Write-Host ("appeared after {0:N0}s" -f ((Get-Date) - $waitStart).TotalSeconds) }
+}
+
 if (-not $game) {
-  Write-Host "NOT RUNNING: $Target"
+  if ($Wait -gt 0 -and -not ($DryRun -or $ConfigureOnly)) { Write-Host "NOT RUNNING: $Target (nothing appeared in $Wait s)" }
+  else { Write-Host "NOT RUNNING: $Target" }
   if (-not ($DryRun -or $ConfigureOnly)) {
     Write-Host "Start it first with its anti-cheat off, then run this again."
     exit (Write-RunRecord -Code 2)
@@ -215,19 +239,28 @@ if (-not $game) {
 
   # A list that could not be read and a list with no EasyAntiCheat in it are
   # different statements: without the list this script may only say it could not look.
+  # An empty list is the first case in disguise: for a process out of reach, Get-Process
+  # returns no exception and no entries, so the process's own image has to be present
+  # before "no EasyAntiCheat" means anything.
   $eacModule = $null
   $modulesReadable = $false
   $moduleError = $null
   try {
-    $mods = $game.Modules
-    $modulesReadable = $true
-    $eacModule = ($mods | Where-Object { $_.ModuleName -match 'EasyAntiCheat' } | Select-Object -First 1).ModuleName
+    $mods = @($game.Modules)
+    if ($mods.Count -gt 0 -and ($mods | Where-Object { $_.ModuleName -like ($game.ProcessName + '.*') })) {
+      $modulesReadable = $true
+      $eacModule = ($mods | Where-Object { $_.ModuleName -match 'EasyAntiCheat' } | Select-Object -First 1).ModuleName
+    } else {
+      $moduleError = "the list came back with $($mods.Count) entries and no $($game.ProcessName) image"
+    }
   } catch {
     $moduleError = $_.Exception.Message
-    Write-Host "module list unavailable (this needs elevation): $moduleError"
   }
   if ($modulesReadable) { $record['module list readable'] = 'yes' }
-  else { $record['module list readable'] = "no: $moduleError" }
+  else {
+    $record['module list readable'] = "no: $moduleError"
+    Write-Host "module list unavailable (this needs elevation): $moduleError"
+  }
 
   if ($eacModule) {
     Write-Host "EASY ANTI-CHEAT LOADED: $eacModule"
@@ -240,12 +273,28 @@ if (-not $game) {
     $record['EasyAntiCheat loaded'] = 'unknown (module list unreadable)'
   }
 
-  # The process only counts as anti-cheat-free when the flag is present and no
-  # EAC module is loaded; the flag alone has been observed with EAC still live.
-  $clean = $cmdline -and ($cmdline -match '-no-?eac') -and (-not $eacModule)
+  # EOS ships anti-cheat as a driver with a service, so the in-process module list can
+  # come back clean while anti-cheat is live; the service is part of the decision.
+  $eacService = Get-Service -Name 'EasyAntiCheat*' -ErrorAction SilentlyContinue | Select-Object -First 1
+  $eacServiceLive = $false
+  if ($eacService) {
+    $record['EasyAntiCheat service'] = "$($eacService.Name) = $($eacService.Status)"
+    if ($eacService.Status -ne 'Stopped') { $eacServiceLive = $true }
+  } else {
+    $record['EasyAntiCheat service'] = 'not installed'
+  }
+  if ($eacServiceLive) { Write-Host "EASY ANTI-CHEAT SERVICE LIVE: $($eacService.Name) = $($eacService.Status)" }
+
+  # The process only counts as anti-cheat-free when the flag is present, the module list
+  # was actually read and showed no EAC module, and no EAC service is live; the flag
+  # alone has been observed with EAC still live.
+  $clean = $cmdline -and ($cmdline -match '-no-?eac') -and (-not $eacModule) -and $modulesReadable -and (-not $eacServiceLive)
   if (-not $clean) {
     if (-not $modulesReadable) {
       Write-Host "REFUSING: the module list could not be read, so anti-cheat state cannot be verified."
+    }
+    if ($eacServiceLive) {
+      Write-Host "REFUSING: the EasyAntiCheat service is $($eacService.Status), so anti-cheat is live."
     }
     Write-Host "REFUSING: this process is not verifiably anti-cheat-free. Attaching can get the account banned."
     Write-Host "Relaunch the game from its anti-cheat-disabled entry, then run this again."
