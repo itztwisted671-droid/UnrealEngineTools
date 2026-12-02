@@ -142,6 +142,20 @@ try {
   check('5.4.1: both guards are checked against the log', /ok {3}5\.4\.1: the scanner guard reads true \/ nil/.test(agreement.out), agreement.out);
   check('5.4.1: the log it names is checked, not assumed', /ok {3}5\.4\.1: the log it names is the one being judged: logs\/7\.7\.0\.10621-2026-12-02\.log/.test(agreement.out), agreement.out);
 
+  // --- a block with no committed log has to say so -------------------------
+  check('5.4 declares its block unbacked', /ok {3}5\.4: a section with no committed log is marked unbacked/.test(agreement.out), agreement.out);
+  check('5.5 declares its block unbacked', /ok {3}5\.5: a section with no committed log is marked unbacked/.test(agreement.out), agreement.out);
+  check('5.4.1 does not, since its log is in the repo', /ok {3}5\.4\.1: a section with a committed log is not marked unbacked/.test(agreement.out), agreement.out);
+
+  const unmarked = claims(rewritten('unmarked-55', '**Unbacked:** no copy of that log is committed either, so the lines below are the console output as transcribed here and only this transcription backs them.', 'The lines below are the console output as transcribed here.'));
+  check('a block that drops its marker fails', unmarked.code === 1, 'exit=' + unmarked.code);
+  check('it says the section is unbacked and does not say so', /FAIL 5\.5: a section with no committed log is marked unbacked: names no log and carries no \*\*Unbacked:\*\* line/.test(unmarked.out), unmarked.out);
+
+  // The other direction: a section that names a log in the repo may not dress as unbacked evidence.
+  const markedBacked = claims(rewritten('marked-backing', 'It is not quoted a second time; against the block above it differs only here:', 'It is not quoted a second time; against the block above it differs only here:\n\n**Unbacked:** this section has a log behind it, so this line is wrong.'));
+  check('a section with a log cannot claim to be unbacked', markedBacked.code === 1, 'exit=' + markedBacked.code);
+  check('it names the log the repo holds', /FAIL 5\.4\.1: a section with a committed log is not marked unbacked: marked, but logs\/7\.7\.0\.10621-2026-12-02\.log is in the repo/.test(markedBacked.out), markedBacked.out);
+
   // The same log under another name is not the file 5.4.1 quotes, even though every line matches.
   const renamed = path.join(sandbox, 'renamed-capture.txt');
   fs.copyFileSync(LOG, renamed);
@@ -157,7 +171,9 @@ try {
   check('it says --evidence needs --claims', /--evidence needs --claims/.test(loneOut), loneOut);
 
   // The other end of the evidence check: 5.4.1 that names no log has nothing to hold the claims to.
-  const unnamed = claims(rewritten('no-named-log', 'the log is `logs/7.7.0.10621-2026-12-02.log`, committed under the hashes in `tests/autorun/script-hashes.txt`', 'the log is the committed capture, under the hashes in `tests/autorun/script-hashes.txt`'));
+  // Dropping the name also makes the section unbacked, so the copy carries the marker it then owes -
+  // otherwise this would fail twice and stop isolating the evidence check.
+  const unnamed = claims(rewritten('no-named-log', 'the log is `logs/7.7.0.10621-2026-12-02.log`, committed under the hashes in `tests/autorun/script-hashes.txt`', 'the log is the committed capture, under the hashes in `tests/autorun/script-hashes.txt`\n\n**Unbacked:** this copy names no capture, so it is marked as the rule requires.'));
   check('a 5.4.1 that names no log fails', unnamed.code === 1, 'exit=' + unnamed.code);
   check('that is the only check it breaks', (unnamed.out.match(/^FAIL /gm) || []).length === 1, (unnamed.out.match(/^FAIL .*/gm) || []).join(' | '));
   check('it says the section names no log', /FAIL 5\.4\.1 names the log it quotes: no `\.\.\.log` literal under 5\.4\.1/.test(unnamed.out), unnamed.out);

@@ -17,7 +17,7 @@ dofile(dir..'UEInfoScanner.LUA')   --the self-test takes its API lists from this
 dofile(dir..'UEAPIPreflightSelfTest.LUA')
 ```
 
-Run the same check through `tests/autorun/scan-mcc.ps1` and it ends with its own judgement instead of a separate command: once the capture finishes, the script calls `tests/verify-capture.js` on it, which requires every section 5.4 and 5.5 record, checks the hashes the run reports against `tests/autorun/script-hashes.txt`, and checks the record's `doc sha256` against the copy of this file it read — so the verdict names the revision it was actually taken against. The verdict is printed and written to `run.txt` as `capture verdict` — `pass (n checks)`, `fail: n checks failed: …` naming the first of them (the console lists every failing check), `not judged (no capture finished)` when the run never got a log, or `not checked (…)` when no `node` or `bun` is on `PATH`. The verdict does not change the exit code, so read it rather than the exit code alone.
+Run the same check through `tests/autorun/scan-mcc.ps1` and it ends with its own judgement instead of a separate command: once the capture finishes, the script calls `tests/verify-capture.js` on it, which requires every section 5.4 and 5.5 record, checks the hashes the run reports against `tests/autorun/script-hashes.txt`, and checks the record's `doc sha256` against the copy of this file it read — so the verdict names the revision it was actually taken against. It also requires every block with no committed log behind it to carry an `**Unbacked:**` line, and refuses that line where a log the repo holds is cited, so a transcription cannot pass for a capture. The verdict is printed and written to `run.txt` as `capture verdict` — `pass (n checks)`, `fail: n checks failed: …` naming the first of them (the console lists every failing check), `not judged (no capture finished)` when the run never got a log, or `not checked (…)` when no `node` or `bun` is on `PATH`. The verdict does not change the exit code, so read it rather than the exit code alone.
 
 The claims below are judged on a second line, `claims verdict`: the script runs `tests/verify-capture.js` again with `--sections-only --claims`, which holds every bullet under 5.4, 5.4.1 and 5.5 to the capture it quotes and fails a claim rule that no bullet uses. It is a separate line because a capture from another build can have every section and still disagree with 5.4.1's numbers; that run's `capture verdict` and exit code are left as they were and only this line fails. `tests/run.sh` judges the committed 7.7 log the same way, without a game, and fails if 5.4.1 does not name that file — the verdict is worthless if it was taken against something else.
 
@@ -153,6 +153,8 @@ Record the `Help → About` version, the failing line and which half failed: tha
 
 Run through CE's `autorun` folder, with `print`, `messageDialog` and the log captured to a file: the run directory was a copy of the installed x86_64 build, and both script files came from this branch. The log was taken before `DoNotAutoExpand` was dropped from the list, so it shows a fourth row and a guard line naming it; the list has changed since. It stays as the archived record, and the current list was run on the same build on 2026-12-02 — that capture is 5.4.1.
 
+**Unbacked:** no copy of that log is committed, so the lines below are the console output as transcribed here and only this transcription backs them.
+
 ```
 ce=7.7
 _VERSION=Lua 5.3
@@ -217,6 +219,8 @@ Nothing was attached for this run, so 5.2 steps 2-5 still have no measurement be
 ### 5.5 Measured: Cheat Engine 7.5.0.7721
 
 Run through CE's `autorun` folder on a copy of the portable 7.5.0.7721 build, with `print` and `messageDialog` captured to a file, the three scripts taken from this branch, and the same driver shape as the 7.7 record (see `tests/autorun/preflight_driver.lua`). This is the build that lacks every API the scripts need, so it is the measured form of the 5.1 notes and of section 4's `MISSING` rows.
+
+**Unbacked:** no copy of that log is committed either, so the lines below are the console output as transcribed here and only this transcription backs them.
 
 ```
 ce=7.51

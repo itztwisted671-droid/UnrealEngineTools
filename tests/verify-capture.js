@@ -132,6 +132,27 @@ function namedLog(text, prefix) {
   return named ? named[1] : null;
 }
 
+// A section backed by a committed log must not claim otherwise, and a section with no committed log
+// has to say so: otherwise a transcription of a console passes for a measured capture, or a log the
+// repo holds goes uncited. Whether a section is backed is a fact about the file it names, not about
+// its wording, so the answer comes from the repo rather than from the prose.
+const UNBACKED = '**Unbacked:**';
+const CLAIM_SECTIONS = [['5.4', '5.4 '], ['5.4.1', '5.4.1 '], ['5.5', '5.5 ']];
+
+function checkUnbacked(text) {
+  for (const [label, prefix] of CLAIM_SECTIONS) {
+    const marked = sectionLines(text, prefix).some((line) => line.startsWith(UNBACKED));
+    const named = namedLog(text, prefix);
+    const backed = named !== null && fs.existsSync(path.join(REPO, named));
+    if (backed) {
+      check(label + ': a section with a committed log is not marked unbacked', !marked, marked ? 'marked, but ' + named + ' is in the repo' : '');
+    } else {
+      const why = named === null ? 'names no log and carries no ' + UNBACKED + ' line' : 'names ' + named + ', which is not in the repo, and carries no ' + UNBACKED + ' line';
+      check(label + ': a section with no committed log is marked unbacked', marked, marked ? '' : why);
+    }
+  }
+}
+
 // The lines of the first fenced block under a heading that starts with `prefix`.
 function fencedBlock(text, prefix) {
   const block = [];
@@ -556,6 +577,8 @@ function main(argv) {
   }
   const markers = sectionMarkers(docText);
   check('PREFLIGHT_VERIFY.md 5.4 and 5.5 quote the capture sections', markers.length > 0, markers.length + ' sections');
+  // Whether each section's evidence is a committed capture or only a transcription of one.
+  checkUnbacked(docText);
 
   const lines = fs.readFileSync(capturePath, 'utf8').split(/\r?\n/).map((l) => l.replace(/\s+$/, ''));
   const missing = markers.filter((marker) => !lines.some((line) => line.startsWith(marker)));
