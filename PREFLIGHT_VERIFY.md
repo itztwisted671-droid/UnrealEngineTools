@@ -19,6 +19,8 @@ dofile(dir..'UEAPIPreflightSelfTest.LUA')
 
 Run the same check through `tests/autorun/scan-mcc.ps1` and it ends with its own judgement instead of a separate command: once the capture finishes, the script calls `tests/verify-capture.js` on it, which requires every section 5.4 and 5.5 record and checks the hashes the run reports against `tests/autorun/script-hashes.txt`. The verdict is printed and written to `run.txt` as `capture verdict` — `pass (n checks)`, `fail: …` naming the sections that are missing, `not judged (no capture finished)` when the run never got a log, or `not checked (…)` when no `node` or `bun` is on `PATH`. The verdict does not change the exit code, so read it rather than the exit code alone.
 
+That verdict does not cover the claims below: the runner passes no `--claims`. `tests/run.sh` is where they are checked — it runs `tests/verify-capture.js` on the committed 7.7 log with `--sections-only --claims`, which holds every bullet under 5.4, 5.4.1 and 5.5 to the capture it quotes and fails a claim rule that no bullet uses, so the reading notes are machine-checked there and not by the in-game run.
+
 Steps 1-4 stay useful when it disagrees with what you expect, or when you want to see the dialogs themselves.
 
 ## 1. Pass on a build with the APIs
