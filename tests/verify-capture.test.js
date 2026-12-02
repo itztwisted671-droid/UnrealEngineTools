@@ -376,10 +376,7 @@ try {
   }
   function probe(args) {
     const result = spawnSync(process.execPath, [VERIFIER, ...args], { encoding: 'utf8', env: { ...process.env, VERIFY_CAPTURE_JSON: '1' } });
-    const out = (result.stdout || '') + (result.stderr || '');
-    const line = out.split(/\r?\n/).find((l) => l.startsWith('#names '));
-    const judged = line ? JSON.parse(line.slice('#names '.length)) : { passed: [], failed: [] };
-    return recordNames({ code: result.status, out, failed: [] });
+    return recordNames({ code: result.status, out: (result.stdout || '') + (result.stderr || '') });
   }
   function expectFails(label, result, expects) {
     check(label + ': exit 1', result.code === 1, 'exit=' + result.code + '\n' + result.out);
