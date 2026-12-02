@@ -16,6 +16,7 @@ const errText = (L) => {
 
 const scannerText = read("UEInfoScanner.LUA");
 const selfTest = read("UEAPIPreflightSelfTest.LUA");
+const dissectSource = read("UEInfoStructureDissect.LUA");
 
 if (!process.argv.includes("--skip-parse")) {
   for (const name of ["UEInfoScanner.LUA", "UEAPIPreflightSelfTest.LUA"]) {
@@ -541,6 +542,50 @@ __report_string = __report()
     if (r.ok) console.log(r.out.replace(/^/gm, "   | "));
   } else {
     console.log("SCENARIO one-value scanner (no false error): ok");
+  }
+}
+
+// the dissect guard in its own file: load UEInfoStructureDissect.LUA with mocked
+// globals, call its registration entry point, and get section 4's refusal text
+{
+  const wantMissing =
+    "This Cheat Engine build is missing: registerStructureDissectOverride2, getElementByOffsetExact. Update Cheat Engine to the latest build and reload the script.";
+  const code =
+    preamble +
+    strictMock +
+    `
+function enumSectionsOfModule() return {} end
+function createStructure(name)
+  local s = { destroy = function() end }
+  s.addElement = function() return strict({ DoNotAutoExpand = true }) end
+  return strict(s)
+end
+` +
+    preflight +
+    `
+local dissect = assert(load([====[${dissectSource}]====], '=(dissect)'))
+dissect()
+__ok, __msg = registerUEngineStructureLookupCallbacks()
+__report_string = tostring(__ok) .. '|' .. tostring(__msg) .. '|' .. tostring(__dialogs[1]) .. '|' .. #__dialogs
+`;
+  const r = runLua(code);
+  const bad = [];
+  if (!r.ok) {
+    bad.push("lua error " + r.err);
+  } else {
+    const [ok, msg, dialog, count] = String(r.out).split("|");
+    if (ok !== "nil") bad.push(`returned ${ok}, want nil`);
+    if (msg !== wantMissing) bad.push(`message: ${msg}`);
+    if (dialog !== wantMissing) bad.push(`dialog: ${dialog}`);
+    if (count !== "1") bad.push(`${count} dialogs, want 1`);
+  }
+  if (bad.length) {
+    failures++;
+    console.log("SCENARIO dissect guard refuses with section 4's text: FAIL");
+    bad.forEach((b) => console.log("   " + b));
+    if (r.ok) console.log(String(r.out).replace(/^/gm, "   | "));
+  } else {
+    console.log("SCENARIO dissect guard refuses with section 4's text: ok (nil + message, one dialog)");
   }
 }
 
