@@ -39,6 +39,21 @@ not been exercised on a game process; `tests/syntax.js` parses it, nothing more.
    or `Table → Lua Engine`.
 3. Commit the attach log and the capture together with `script-hashes.txt`.
 
+The default target, `MCC-Win64-Shipping.exe`, is documented from Steam's own launch manifest
+rather than assumed. Read from `Steam\appcache\appinfo.vdf` (app `976730`, "Halo: The Master Chief
+Collection") on this install, Steam's two entries are:
+
+| Steam launch option | Executable | Arguments |
+| --- | --- | --- |
+| option1 | `mcclauncher.exe` | none |
+| option2, "Halo: MCC Anti-Cheat Disabled (Mods and Limited Services)" | `mcc\binaries\win64\mcc-win64-shipping.exe` | `-no-eac` |
+
+So the anti-cheat-disabled entry starts the shipping executable directly, not the launcher, and it
+passes `-no-eac` itself: the process the runner looks for is the file that entry runs, and the
+command line carries the flag the refusal check looks for. The manifest writes the path in lower
+case while the installed file is `MCC\Binaries\Win64\MCC-Win64-Shipping.exe`; `Get-Process -Name`
+is case-insensitive, so the two name the same binary.
+
 ### One command
 
 `scan-mcc.ps1` does steps 1 and 2 by itself: it writes configured copies of both scripts, installs
