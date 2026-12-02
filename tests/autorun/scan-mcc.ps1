@@ -309,7 +309,6 @@ if (-not $game) {
   if ($eacService) {
     $record['EasyAntiCheat service'] = "$($eacService.Name) = $($eacService.Status) (machine-wide; not a refusal condition)"
     if ($eacService.Status -ne 'Stopped') { $eacServiceLive = $true }
-    Write-Host "note: $($eacService.Name) service is $($eacService.Status) on this machine; that alone does not refuse this run"
   } else {
     $record['EasyAntiCheat service'] = 'not installed (machine-wide; not a refusal condition)'
   }
@@ -326,12 +325,17 @@ if (-not $game) {
     $eacProc = Get-Process -Name 'EasyAntiCheat_EOS' -ErrorAction SilentlyContinue | Select-Object -First 1
     $where = if ($eacProc) { "$($eacService.Name) = $($eacService.Status), EasyAntiCheat_EOS.exe pid $($eacProc.Id)" } else { "$($eacService.Name) = $($eacService.Status)" }
     $record['EasyAntiCheat warning'] = "possible false allow: $where while this process passed every check"
-    Write-Host "WARNING: possible false allow. $where, yet this process has -no-eac and no EasyAntiCheat module."
-    Write-Host "         The allow is not proof: confirm the game came from the anti-cheat-disabled entry before trusting this run."
+    # One line for both facts: the service state and the warning. The separate note below
+    # is skipped in this case so the same thing is not said twice.
+    Write-Host "WARNING: possible false allow. $where on this machine, which is not a refusal by itself, yet this process passed with -no-eac and no EasyAntiCheat module; confirm the anti-cheat-disabled entry before trusting this run."
   } elseif ($clean) {
     $record['EasyAntiCheat warning'] = 'none'
   } else {
     $record['EasyAntiCheat warning'] = 'not evaluated (the run is refused)'
+  }
+
+  if ($eacService -and -not ($clean -and $eacServiceLive)) {
+    Write-Host "note: $($eacService.Name) service is $($eacService.Status) on this machine; that alone does not refuse this run"
   }
 
   if (-not $clean) {

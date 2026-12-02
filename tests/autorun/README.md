@@ -106,8 +106,9 @@ overrides every refusal.
 
 One combination is neither a clean pass nor a refusal: `-no-eac` on the command line, no
 `EasyAntiCheat` module, no EAC launcher in the ancestry, **and** an `EasyAntiCheat*` service still
-running. The run proceeds, because none of the per-process evidence says this game is protected, but
-the console prints `WARNING: possible false allow` and `run.txt` records
+running. The run proceeds, because none of the per-process evidence says this game is protected. The
+console prints one `WARNING: possible false allow` line that carries both the service state and the
+warning (the separate machine-wide note is not repeated in that case), and `run.txt` records
 `EasyAntiCheat warning: possible false allow: …` with the service state and `EasyAntiCheat_EOS.exe`
 pid when that process exists. A pass in that state is not proof that anti-cheat is off — check which
 entry you launched. Flags: `-DryRun` prints the configured lines and writes nothing,
