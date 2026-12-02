@@ -10,5 +10,7 @@ if [ ! -d node_modules ]; then
     npm install --no-audit --no-fund
   fi
 fi
+# syntax.js parses the .LUA files; --skip-parse keeps preflight.js from printing
+# the same parse lines a second time.
 node syntax.js
-node preflight.js
+node preflight.js --skip-parse

@@ -2,6 +2,8 @@
 // under fengari (a Lua VM in JS) with mocked Cheat Engine globals, so the
 // claims in PREFLIGHT_VERIFY.md can be reproduced without Cheat Engine.
 // Run it with ./run.sh; SHOW=1 node preflight.js also prints each scenario's output.
+// ./run.sh parses with syntax.js first and passes --skip-parse so the parse
+// lines do not print twice; on its own this file parses its inputs itself.
 const { read, parseFile } = require("./syntax");
 
 const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require("fengari");
@@ -15,13 +17,15 @@ const errText = (L) => {
 const scannerText = read("UEInfoScanner.LUA");
 const selfTest = read("UEAPIPreflightSelfTest.LUA");
 
-for (const name of ["UEInfoScanner.LUA", "UEAPIPreflightSelfTest.LUA"]) {
-  try {
-    parseFile(name);
-    console.log(`parse ${name}: OK`);
-  } catch (e) {
-    console.log(`parse ${name}: FAIL ${e.message}`);
-    process.exit(1);
+if (!process.argv.includes("--skip-parse")) {
+  for (const name of ["UEInfoScanner.LUA", "UEAPIPreflightSelfTest.LUA"]) {
+    try {
+      parseFile(name);
+      console.log(`parse ${name}: OK`);
+    } catch (e) {
+      console.log(`parse ${name}: FAIL ${e.message}`);
+      process.exit(1);
+    }
   }
 }
 
