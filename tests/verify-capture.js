@@ -28,13 +28,19 @@ const HASHES = path.join(REPO, 'tests', 'autorun', 'script-hashes.txt');
 let passed = 0;
 let failed = 0;
 
+// Every name this run judged, for the fixture suite: it needs the names without the detail, and it
+// has to know a check can fail, not only that one passed.
+const judged = { passed: [], failed: [] };
+
 function pass(name, detail) {
   passed++;
+  judged.passed.push(name);
   console.log('ok   ' + name + (detail ? ': ' + detail : ''));
 }
 
 function fail(name, detail) {
   failed++;
+  judged.failed.push(name);
   console.log('FAIL ' + name + (detail ? ': ' + detail : ''));
 }
 
@@ -416,7 +422,10 @@ const CLAIM_RULES = [
     run: ([, dialogsWanted, momentsWanted], { label, own, check }) => {
       const want = NUMBERS[dialogsWanted.toLowerCase()];
       const atMoments = NUMBERS[momentsWanted.toLowerCase()];
-      check(label + ': ' + want + ' dialogs, ' + atMoments + ' moments', want === atMoments, want === atMoments ? '' : 'the sentence disagrees with itself');
+      // The name cannot carry both numbers: its failing case is a sentence whose two numbers differ,
+      // and a name built from them would then be a different name every time, so nothing could ever
+      // assert that this check fails.
+      check(label + ': the dialogs and the moments in the sentence agree', want === atMoments, want + ' dialogs, ' + atMoments + ' moments');
       const tally = own.find((line) => /^dialogs total=\d+$/.test(line));
       const total = tally === undefined ? null : Number(tally.split('=')[1]);
       check(label + ': the tally reads ' + want, total === want, tally === undefined ? 'no dialogs total= line' : 'reads ' + tally);
@@ -727,8 +736,10 @@ function main(argv) {
     } catch (err) {
       got = null;
     }
-    if (got === entry.hash) pass('hash matches the file: ' + entry.name);
-    else stale.push(entry.name + (got ? ' (' + got.slice(0, 12) + '… now)' : ' (no file at ' + file + ')'));
+    // One check per file, not a pass on the way to the aggregate: a check that can only pass is a
+    // check whose name can never be asserted in a fixture.
+    check('hash matches the file: ' + entry.name, got === entry.hash, got === entry.hash ? '' : got ? 'now ' + got.slice(0, 12) + '…' : 'no file at ' + file);
+    if (got !== entry.hash) stale.push(entry.name + (got ? ' (' + got.slice(0, 12) + '… now)' : ' (no file at ' + file + ')'));
   }
   check('every hash matches the file it names', stale.length === 0 && expected.length > 0, stale.join(', ') || expected.length + ' files');
   const driverEntry = expected.find((e) => e.name.endsWith('preflight_driver.lua'));
@@ -774,6 +785,10 @@ function main(argv) {
   } else {
     console.log('note: --sections-only, so nothing ties this capture to the hashes');
   }
+
+  // VERIFY_CAPTURE_JSON hands the names to the fixture suite, which proves every check can fail
+  // somewhere: a check that only ever passes is indistinguishable from one that tests nothing.
+  if (process.env.VERIFY_CAPTURE_JSON) console.log('#names ' + JSON.stringify(judged));
 
   const total = passed + failed;
   console.log('');

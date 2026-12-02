@@ -203,9 +203,12 @@ honest about where it came from: a section that names a log the repo holds must 
 `**Unbacked:**` line, and one that names none has to carry it, while a heading that says `Measured`, or a
 sentence that calls it measured while citing it, in parentheses or by name after a preposition and
 even wrapped across lines, may not sit above a block carrying that line, so heading, prose and marker cannot tell different stories
-about one block. A capture with no run
-record, or one made before those lines existed, fails the provenance checks; `--sections-only`
-judges the sections and the hash file alone and says so in its output. Exit 0 when it passes, 1
+about one block. A capture with no run record, or one made before those lines existed, fails the provenance checks; `--sections-only`
+judges the sections and the hash file alone and says so in its output. `tests/verify-capture.test.js` also
+proves every check can fail: it reads the name of each check the verifier judged (`VERIFY_CAPTURE_JSON`
+makes the verifier print them), records which names a fixture made fail, and fails when a check that ran
+was never made to fail. A check that only ever passes cannot be told apart from one that tests nothing,
+which is how a check reading undefined capture groups kept passing here. Exit 0 when it passes, 1
 when it does not, 2 on bad usage.
 
 With `--claims`, `--evidence` says the capture passed on the command line is the log 5.4.1 quotes: the

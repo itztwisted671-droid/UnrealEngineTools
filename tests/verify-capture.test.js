@@ -34,6 +34,25 @@ function check(name, good, detail) {
   }
 }
 
+// Every check name that ran somewhere in this suite, and the subset a fixture made fail. The
+// meta-check at the end fails on any name in `known` that `madeToFail` does not hold: a check that
+// only ever passes is indistinguishable from one that tests nothing, which is how a check reading
+// undefined capture groups kept passing.
+const known = new Set();
+const madeToFail = new Set();
+
+function recordNames(result) {
+  const line = (result.out || '').split(/\r?\n/).find((l) => l.startsWith('#names '));
+  const judged = line ? JSON.parse(line.slice('#names '.length)) : { passed: [], failed: [] };
+  for (const n of judged.passed) known.add(n);
+  for (const n of judged.failed) {
+    known.add(n);
+    madeToFail.add(n);
+  }
+  result.failedNames = judged.failed;
+  return result;
+}
+
 function recordedHashes() {
   return fs
     .readFileSync(HASHES, 'utf8')
@@ -62,13 +81,18 @@ function buildFixture(dir, opts) {
   const entries = recordedHashes();
   if (opts.alter) entries[0].hash = 'ff' + entries[0].hash.slice(2);
   if (opts.drop) entries.pop();
+  if (opts.dropDriver) {
+    const kept = entries.filter((e) => !e.name.endsWith('preflight_driver.lua'));
+    entries.length = 0;
+    entries.push(...kept);
+  }
   const named = opts.nameOther ? path.join(dir, 'run-capture-other.txt') : capture;
   const record = [
     'preflight run record',
     'capture:                ' + named,
     'exit code:              0',
-    'script hashes:          ' + entries.map((e) => e.hash + '  ' + e.name).join('; '),
   ];
+  if (!opts.noScriptHashes) record.push('script hashes:          ' + entries.map((e) => e.hash + '  ' + e.name).join('; '));
   if (!opts.docDrop) {
     const hash = docHash();
     record.push('doc sha256:             ' + (opts.docAlter ? 'ff' + hash.slice(2) : hash) + '  PREFLIGHT_VERIFY.md');
@@ -78,8 +102,8 @@ function buildFixture(dir, opts) {
 }
 
 function verify(capture) {
-  const result = spawnSync(process.execPath, [VERIFIER, '--capture', capture], { encoding: 'utf8' });
-  return { code: result.status, out: (result.stdout || '') + (result.stderr || '') };
+  const result = spawnSync(process.execPath, [VERIFIER, '--capture', capture], { encoding: 'utf8', env: { ...process.env, VERIFY_CAPTURE_JSON: '1' } });
+  return recordNames({ code: result.status, out: (result.stdout || '') + (result.stderr || '') });
 }
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-capture-test-'));
@@ -123,8 +147,8 @@ try {
   const docText = fs.readFileSync(path.join(REPO, 'PREFLIGHT_VERIFY.md'), 'utf8');
 
   function claims(docPath) {
-    const result = spawnSync(process.execPath, [VERIFIER, '--capture', LOG, '--sections-only', '--claims', '--evidence', '--doc', docPath], { encoding: 'utf8' });
-    return { code: result.status, out: (result.stdout || '') + (result.stderr || '') };
+    const result = spawnSync(process.execPath, [VERIFIER, '--capture', LOG, '--sections-only', '--claims', '--evidence', '--doc', docPath], { encoding: 'utf8', env: { ...process.env, VERIFY_CAPTURE_JSON: '1' } });
+    return recordNames({ code: result.status, out: (result.stdout || '') + (result.stderr || '') });
   }
 
   // A copy of the doc with one claim rewritten, to prove the check reads the prose.
@@ -204,8 +228,9 @@ try {
   // The same log under another name is not the file 5.4.1 quotes, even though every line matches.
   const renamed = path.join(sandbox, 'renamed-capture.txt');
   fs.copyFileSync(LOG, renamed);
-  const misnamed = spawnSync(process.execPath, [VERIFIER, '--capture', renamed, '--sections-only', '--claims', '--evidence'], { encoding: 'utf8' });
+  const misnamed = spawnSync(process.execPath, [VERIFIER, '--capture', renamed, '--sections-only', '--claims', '--evidence'], { encoding: 'utf8', env: { ...process.env, VERIFY_CAPTURE_JSON: '1' } });
   const misnamedOut = (misnamed.stdout || '') + (misnamed.stderr || '');
+  recordNames({ code: misnamed.status, out: misnamedOut });
   check('a capture under another name fails the evidence check', misnamed.status === 1, 'exit=' + misnamed.status + '\n' + misnamedOut);
   check('it says which file the doc names', /FAIL 5\.4\.1: the log it names is the one being judged: the doc names logs\/7\.7\.0\.10621-2026-12-02\.log, this is renamed-capture\.txt/.test(misnamedOut), misnamedOut);
 
@@ -338,6 +363,155 @@ try {
   ruleFails('missing-rows-rule', 'The self-test rows read three `MISSING`', 'The self-test rows read two `MISSING`', 'it counts the MISSING rows', /FAIL 5\.5: 2 MISSING rows: the capture has 3/);
 
   ruleFails('version-rule', "the self-test's own `Cheat Engine: 7.5.0.7721` comes from", "the self-test's own `Cheat Engine: 7.5.0.7720` comes from", 'it reports the version actually printed', /FAIL 5\.5: the self-test prints 7\.5\.0\.7720: no \[print\] Cheat Engine: 7\.5\.0\.7720/);
+  // --- one fixture per check ----------------------------------------------
+  // Every row builds an input that falsifies the checks it names. The meta-check at the end fails on
+  // any check that ran here and was never made to fail, so a check cannot quietly stop testing
+  // anything: reading an undefined capture group is exactly that failure mode, and it passed forever.
+  const mutDir = path.join(sandbox, 'mutations');
+  function writeMut(name, text) {
+    const p = path.join(mutDir, name);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text, 'utf8');
+    return p;
+  }
+  function probe(args) {
+    const result = spawnSync(process.execPath, [VERIFIER, ...args], { encoding: 'utf8', env: { ...process.env, VERIFY_CAPTURE_JSON: '1' } });
+    const out = (result.stdout || '') + (result.stderr || '');
+    const line = out.split(/\r?\n/).find((l) => l.startsWith('#names '));
+    const judged = line ? JSON.parse(line.slice('#names '.length)) : { passed: [], failed: [] };
+    return recordNames({ code: result.status, out, failed: [] });
+  }
+  function expectFails(label, result, expects) {
+    check(label + ': exit 1', result.code === 1, 'exit=' + result.code + '\n' + result.out);
+    for (const want of expects) check(label + ': fails ' + want, result.failedNames.includes(want), result.out);
+  }
+  // A mutation of one fenced block only, so the rest of the doc cannot answer for it.
+  function blockDoc(prefix, from, to) {
+    const start = docText.indexOf('### ' + prefix);
+    const open = docText.indexOf('```', start);
+    const close = docText.indexOf('```', open + 3);
+    return docText.slice(0, open + 3) + docText.slice(open + 3, close).replace(from, to) + docText.slice(close);
+  }
+
+  const logSource = fs.readFileSync(LOG, 'utf8');
+  const logRows = [
+    ['log: dialogs after scanner load', /dialogs after scanner load=0/, 'dialogs after scanner load=1', ['5.4.1: the log has dialogs after scanner load=0']],
+    ['log: dissect load line', /dissect load ok=true err=nil/, 'dissect load ok=false err=nil', ['5.4.1: the log has dissect load ok=true err=nil']],
+    ['log: dialogs after dissect load', /dialogs after dissect load=0/, 'dialogs after dissect load=1', ['5.4.1: the log has dialogs after dissect load=0']],
+    ['log: no dissect registration', /dissect registration:\r?\n/, '', ['5.4.1: the capture has dissect registration']],
+    ['log: call line reads false', /call ok=true returned=nil/, 'call ok=false returned=nil', ['5.4.1: the log has call ok=true returned=nil']],
+    ['log: dialogs total=1', /dialogs total=0/, 'dialogs total=1', ['5.4.1: the log has dialogs total=0', '5.4: the committed log has dialogs total=0']],
+    ['log: scanner guard refuses', /scanner guard -> true \/ nil/, 'scanner guard -> false / nil', ['5.4.1: the scanner guard reads true / nil']],
+    ['log: dissect guard refuses', /dissect guard -> true \/ nil/, 'dissect guard -> false / nil', ['5.4.1: the dissect guard reads true / nil']],
+    ['log: two present rows', /(\n\s+getElementByOffsetExact\s+)present/, '$1MISSING', ['5.4.1: 3 present rows']],
+    ['log: ce=7.6', /^ce=7\.7$/m, 'ce=7.6', ['5.4.1: the log has ce=7.7']],
+    ['log: Lua 5.4', /_VERSION=Lua 5\.3/, '_VERSION=Lua 5.4', ['5.4.1: the log has _VERSION=Lua 5.3']],
+    ['log: createStructure failed', /createStructure ok=true/, 'createStructure ok=false', ['5.4.1: the log has createStructure ok=true']],
+    ['log: addElement failed', /addElement ok=true/, 'addElement ok=false', ['5.4.1: the log has addElement ok=true']],
+    ['log: write bogus name failed', /write bogus name ok=true/, 'write bogus name ok=false', ['5.4.1: the log has write bogus name ok=true']],
+
+    ['log: a row for DoNotAutoExpand', /\[print\]   control: unknown names raise/, '[print]   DoNotAutoExpand               present\n[print]   control: unknown names raise', ['5.4.1: no self-test row for DoNotAutoExpand']],
+    ['log: a guard naming DoNotAutoExpand', /scanner guard -> true \/ nil/, 'scanner guard -> true / DoNotAutoExpand', ['5.4.1: no guard line naming DoNotAutoExpand']],
+    ['log: no advisory for it', /\[print\]   note: DoNotAutoExpand is set best-effort[^\n]*\n/, '', ['5.4.1: an advisory line mentions DoNotAutoExpand instead']],
+    ['log: DoNotAutoExpand present', /(\n\s+DoNotAutoExpand\s+)unknown/, '$1present', ['5.4.1: 3 present rows']],
+  ];
+  for (const [label, from, to, expects] of logRows) {
+    const capture = writeMut(label.replace(/[^a-z0-9]+/gi, '-') + '.txt', logSource.replace(from, to));
+    expectFails(label, probe(['--capture', capture, '--sections-only', '--claims']), expects);
+  }
+  const notDone = writeMut('log-not-done.txt', logSource.replace(/\bdone\s*$/, ''));
+  expectFails('log: not ending in done', probe(['--capture', notDone, '--sections-only']), ['the capture ends with done']);
+
+  const docRows = [
+    ['doc 5.4: two present rows', blockDoc('5.4 ', /(\n\s+getElementByOffsetExact\s+)present/, '$1MISSING'), ['5.4: 3 present rows', '5.4: getElementByOffsetExact is present in the status list']],
+    ['doc 5.4: the global is a function', blockDoc('5.4 ', /(\n\s+getElementByOffsetExact\s+)nil/, '$1function'), ['5.4: getElementByOffsetExact is nil as a global']],
+    ['doc 5.4: status not unknown', blockDoc('5.4 ', /(\n\s+DoNotAutoExpand\s+)unknown/, '$1present'), ['5.4: DoNotAutoExpand reads unknown']],
+    ['doc 5.4: scanner guard refuses', blockDoc('5.4 ', /scanner guard -> true \/ true/, 'scanner guard -> false / true'), ['5.4: the scanner guard reports true', '5.4: its own block has scanner guard -> true / true']],
+    ['doc 5.4: dissect guard refuses', blockDoc('5.4 ', /dissect guard -> true \/ true/, 'dissect guard -> false / true'), ['5.4: the dissect guard reports true']],
+    ['doc 5.4: the control confirmed', blockDoc('5.4 ', /NOT CONFIRMED/, 'CONFIRMED'), ['5.4: the capture has NOT CONFIRMED']],
+    ['doc 5.4: no type line', blockDoc('5.4 ', /type CheckUEAPIStatus=function:[^\n]*\n/, ''), ['5.4: its own block has type CheckUEAPIStatus=function:']],
+    ['doc 5.5: tally is 3', blockDoc('5.5 ', /dialogs total=2/, 'dialogs total=3'), ['5.4: the 5.5 block has dialogs total=2', '5.5: the tally reads 2']],
+    ['doc 5.5: one dialog line', blockDoc('5.5 ', /\[messageDialog\][^\n]*\n/, ''), ['5.5: 2 dialog lines']],
+    ['doc 5.5: registration tally', blockDoc('5.5 ', /dialogs after registration attempt=2/, 'dialogs after registration attempt=3'), ['5.5: the registration attempt brings it to 2']],
+    ['doc 5.5: dissect tally', blockDoc('5.5 ', /dialogs after dissect load=1/, 'dialogs after dissect load=0'), ['5.5: dialogs after dissect load stays at 1']],
+    ['doc 5.5: two MISSING rows', blockDoc('5.5 ', /(\[print\]   enumSectionsOfModule\s+)MISSING/, '$1present'), ['5.5: 3 MISSING rows']],
+    ['doc 5.5: the control confirmed', blockDoc('5.5 ', /NOT CONFIRMED/, 'CONFIRMED'), ['5.5: the capture has NOT CONFIRMED']],
+    ['doc 5.5: write bogus name failed', blockDoc('5.5 ', /write bogus name ok=true/, 'write bogus name ok=false'), ['5.5: its own block has write bogus name ok=true']],
+    ['doc 5.5: a row for DoNotAutoExpand', blockDoc('5.5 ', /\[print\]   control: unknown names raise/, '[print]   DoNotAutoExpand               MISSING\n[print]   control: unknown names raise'), ['5.5: no self-test row for DoNotAutoExpand']],
+    ['doc 5.5: no advisory for it', blockDoc('5.5 ', /\[print\]   note: DoNotAutoExpand is set best-effort[^\n]*\n/, ''), ['5.5: an advisory line mentions DoNotAutoExpand']],
+    ['doc 5.5: another version', blockDoc('5.5 ', /Cheat Engine: 7\.5\.0\.7721/, 'Cheat Engine: 7.5.0.7722'), ['5.5: the self-test prints 7.5.0.7721']],
+    ['doc 5.5: ce=7.52', blockDoc('5.5 ', /ce=7\.51/, 'ce=7.52'), ['5.5: its own block has ce=7.51']],
+    ['doc 5.5: no type line', blockDoc('5.5 ', /type CheckUEAPIStatus=function:[^\n]*\n/, ''), ['5.5: its own block has type CheckUEAPIStatus=']],
+    ['doc 5.5: returned false', blockDoc('5.5 ', /call ok=true returned=nil/, 'call ok=true returned=false'), ['5.5: the registration attempt returned nil']],
+    ['doc 5.5: the dissect guard names one API', blockDoc('5.5 ', /missing: registerStructureDissectOverride2, getElementByOffsetExact\. Update/, 'missing: registerStructureDissectOverride2. Update'), ['5.5: the dissect guard asks for registerStructureDissectOverride2 and getElementByOffsetExact']],
+    ['doc 5.5: the scanner names another API', blockDoc('5.5 ', /scanner guard -> false \/ This Cheat Engine build is missing: enumSectionsOfModule\./, 'scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModuleEx.'), ['5.5: the scanner guard asks for enumSectionsOfModule']],
+    ['doc 5.5: the scanner does not refuse', blockDoc('5.5 ', /scanner guard -> false \//, 'scanner guard -> true /'), ['5.5: the scanner guard refuses']],
+    ['doc 5.5: the dissect guard does not refuse', blockDoc('5.5 ', /dissect guard -> false \//, 'dissect guard -> true /'), ['5.5: the dissect guard refuses']],
+    ['doc 5.5: no scanner load line', blockDoc('5.5 ', /scanner load[^\n]*\n/g, ''), ['5.5: the capture has scanner load']],
+    ['doc 5.5: the dissect guard names the other caller\'s API', blockDoc('5.5 ', /missing: registerStructureDissectOverride2, getElementByOffsetExact\./, 'missing: registerStructureDissectOverride2, getElementByOffsetExact, enumSectionsOfModule.'), ['5.5: the dissect guard asks for nothing else']],
+    ['doc 5.5: the sentence disagrees with itself', docText.replace('Two dialogs, at two different moments', 'Two dialogs, at three different moments'), ['5.5: the dialogs and the moments in the sentence agree']],
+    ['doc 5.5: a Measured heading over an unbacked block', docText.replace('### 5.5 Transcribed: Cheat Engine 7.5.0.7721', '### 5.5 Measured: Cheat Engine 7.5.0.7721'), ['5.5: a section headed Measured does not carry an unbacked block']],
+    ['doc 5.4.1: a Measured heading over an unbacked block', docText.replace('### 5.4.1 Current list, run on the same build', '### 5.4.1 Measured\n\n**Unbacked:** this section is marked, wrongly.'), ['5.4.1: a section headed Measured does not carry an unbacked block']],
+    ['doc 5.4.1: no log named and no marker', docText.replace('the log is `logs/7.7.0.10621-2026-12-02.log`, committed under the hashes in `tests/autorun/script-hashes.txt`', 'the capture it quotes is committed under the hashes in `tests/autorun/script-hashes.txt`'), ['5.4.1: a section with no committed log is marked unbacked']],
+    ['doc: a 5.4 bullet no rule reads', docText.replace(/- Both guards are quiet[^\n]*/, '- Nothing here is a shape any rule reads.'), ['5.4: this bullet is checked by a rule']],
+    ['doc: a 5.4.1 bullet no rule reads', docText.replace('No `DoNotAutoExpand` row, and no guard line naming it.', 'Nothing here is a shape any rule reads.'), ['5.4.1: this bullet is checked by a rule']],
+    ['doc: a 5.5 bullet no rule reads', docText.replace(/Both guards refuse on this build and name only what their caller needs:[^\n]*/, 'Nothing here is a shape any rule reads.'), ['5.5: this bullet is checked by a rule']],
+    ['doc: no bullets at all', docText.replace(/^- .*$/gm, ''), [
+      'a bullet uses the rule for 5.4.1: a member dropped from the list leaves no row, only a note',
+      'a bullet uses the rule for 5.4.1: both guard lines end in the same value',
+      'a bullet uses the rule for 5.4: both guards are quiet, each with its own verdict',
+      'a bullet uses the rule for 5.4: a count of rows that are `present`',
+      'a bullet uses the rule for 5.4.1: a count written "three `present` rows"',
+      'a bullet uses the rule for 5.4: a status row stays the value the prose gives it',
+      'a bullet uses the rule for 5.4: one name, a global value and a listed value',
+      'a bullet uses the rule for 5.4: no dialog tally, because that capture predates it',
+      'a bullet uses the rule for 5.4: no messageDialog line at all',
+      "a bullet uses the rule for 5.5: both guards refuse, each naming only its caller's APIs",
+      'a bullet uses the rule for 5.5: the dialog count, the tally and the moments agree',
+      'a bullet uses the rule for 5.5: a count line stays at a number',
+      'a bullet uses the rule for 5.5: a count of MISSING rows',
+      'a bullet uses the rule for 5.5: the advisory line is there and no row is',
+      'a bullet uses the rule for 5.5: the version the self-test printed',
+      'a bullet uses the rule for 5.5: the registration attempt returned a value',
+      'a bullet uses the rule for a quoted literal is in the capture it cites, or in its own section\'s',
+    ]],
+    ['doc: neither 5.4 nor 5.5 is a section', docText.replace(/### 5\.4 Transcribed/, '### 5.4x Transcribed').replace(/### 5\.5 Transcribed/, '### 5.5x Transcribed'), ['PREFLIGHT_VERIFY.md 5.4 and 5.5 quote the capture sections']],
+  ];
+  for (const [label, mutated, expects] of docRows) {
+    const doc = writeMut(label.replace(/[^a-z0-9]+/gi, '-') + '.md', mutated);
+    expectFails(label, probe(['--capture', LOG, '--sections-only', '--claims', '--doc', doc]), expects);
+  }
+
+  // One bullet, two sides: the prose renames the member it says has no row, and the log supplies the
+  // row and the guard line that must not be there. Either side alone leaves both claims passing.
+  const notAPropertyDoc = writeMut('not-a-property.md', docText.replace('No `DoNotAutoExpand` row, and no guard line naming it.', 'No `NotAProperty` row, and no guard line naming it.'));
+  const notAPropertyLog = writeMut('not-a-property.txt', logSource
+    .replace(/\[print\]   control: unknown names raise/, '[print]   NotAProperty                   present\n[print]   control: unknown names raise')
+    .replace(/scanner guard -> true \/ nil/, 'scanner guard -> true / nil NotAProperty'));
+  expectFails('log+doc: a row and a guard for the member that should have neither', probe(['--capture', notAPropertyLog, '--sections-only', '--claims', '--doc', notAPropertyDoc]), [
+    '5.4.1: no self-test row for NotAProperty',
+    '5.4.1: no guard line naming NotAProperty',
+  ]);
+
+  // The hash file is judged against the files it names, so a wrong hash has to be reported per file.
+  const wrongHashes = recordedHashes().map((e) => 'ff' + e.hash.slice(2) + '  ' + e.name).join('\n');
+  const wrongHashesFile = writeMut('wrong-hashes.txt', wrongHashes + '\n');
+  expectFails('hashes: every entry wrong', probe(['--capture', LOG, '--sections-only', '--hashes', wrongHashesFile]), [
+    'hash matches the file: UEInfoScanner.LUA',
+    'hash matches the file: UEAPIPreflightSelfTest.LUA',
+    'hash matches the file: UEInfoStructureDissect.LUA',
+    'hash matches the file: tests/autorun/preflight_driver.lua',
+    'every hash matches the file it names',
+  ]);
+  const noDriverHashes = recordedHashes().filter((e) => !e.name.endsWith('preflight_driver.lua')).map((e) => e.hash + '  ' + e.name).join('\n');
+  expectFails('hashes: no driver entry', probe(['--capture', LOG, '--sections-only', '--hashes', writeMut('no-driver-hashes.txt', noDriverHashes + '\n')]), ['script-hashes.txt covers the driver']);
+
+  // And the record's own claims, which only the strict pass reads.
+  expectFails('record: no script hashes line', verify(buildFixture(path.join(sandbox, 'no-script-hashes'), { noScriptHashes: true })), ['the run record carries the script hashes']);
+  expectFails('record: no driver entry', verify(buildFixture(path.join(sandbox, 'no-driver-entry'), { dropDriver: true })), ['the run recorded a driver hash']);
+
+  const neverFailed = [...known].filter((n) => !madeToFail.has(n)).sort();
+  check('every check that ran has a fixture that makes it fail', neverFailed.length === 0, neverFailed.length ? neverFailed.length + ' never failed: ' + neverFailed.join(' | ') : known.size + ' checks');
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }
