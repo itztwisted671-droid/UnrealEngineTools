@@ -17,6 +17,8 @@ dofile(dir..'UEInfoScanner.LUA')   --the self-test takes its API lists from this
 dofile(dir..'UEAPIPreflightSelfTest.LUA')
 ```
 
+Run the same check through `tests/autorun/scan-mcc.ps1` and it ends with its own judgement instead of a separate command: once the capture finishes, the script calls `tests/verify-capture.js` on it, which requires every section 5.4 and 5.5 record and checks the hashes the run reports against `tests/autorun/script-hashes.txt`. The verdict is printed and written to `run.txt` as `capture verdict` — `pass (n checks)`, `fail: …` naming the sections that are missing, `not judged (no capture finished)` when the run never got a log, or `not checked (…)` when no `node` or `bun` is on `PATH`. The verdict does not change the exit code, so read it rather than the exit code alone.
+
 Steps 1-4 stay useful when it disagrees with what you expect, or when you want to see the dialogs themselves.
 
 ## 1. Pass on a build with the APIs
