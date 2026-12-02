@@ -121,8 +121,8 @@ dofile(dir..'UEAPIPreflightSelfTest.LUA')
 - One row per API reading `present`, `MISSING` or `unknown`, then `control: unknown names raise  ok`, then both guard lines. `unknown` means the probe could not answer — no structure, or an error that does not name the member — and it never blocks a script; only `MISSING` does. Every row `present`, with both guards `ok`, means the pre-flight is a no-op here: the scripts load with no dialog. A row that stays `unknown` because the control cannot answer is also a no-op; 7.7.0.10621 is that case.
 - Without `UEInfoScanner.LUA` loaded it prints `UEAPIPreflightNeeds is not loaded` with the `dofile` line and stops, rather than reporting rows it cannot know. (Checked under the Lua VM harness; not yet run in a real session.)
 - Rerun after any `nil`-ing experiment. The self-test probes live on every run, unlike `CheckUEAPIPreflight`, whose verdict is cached per load of `UEInfoScanner.LUA`.
-- On the portable 7.5.0.7721 build this was measured on, the rows read three `MISSING` and `DoNotAutoExpand unknown`, with `control: unknown names raise  NOT CONFIRMED`. That is 7.5 doing what section 4 describes, not a failure of the run.
-- On 7.7.0.10621 the rows read `present` for `enumSectionsOfModule`, `registerStructureDissectOverride2` and `getElementByOffsetExact`, `DoNotAutoExpand unknown`, with the same `control: unknown names raise  NOT CONFIRMED`; both guard lines read `ok` (`UEInfoStructureDissect guard: ok, unknown DoNotAutoExpand`) and no dialog appeared at load. The whole log is in 5.4.
+- On the portable 7.5.0.7721 build this was measured on, the rows read three `MISSING` and `DoNotAutoExpand unknown`, with `control: unknown names raise  NOT CONFIRMED`. That is 7.5 doing what section 4 describes, not a failure of the run. (Measured before `DoNotAutoExpand` was dropped from the list, so that run printed a fourth row for it; the current self-test prints an advisory line instead.)
+- On 7.7.0.10621 the rows read `present` for `enumSectionsOfModule`, `registerStructureDissectOverride2` and `getElementByOffsetExact`, `DoNotAutoExpand unknown`, with the same `control: unknown names raise  NOT CONFIRMED`; both guard lines read `ok` (`UEInfoStructureDissect guard: ok, unknown DoNotAutoExpand`) and no dialog appeared at load. That run also predates the list change; with the current list it reports three `present` rows and `ok` for both guards, plus the advisory line. The whole log is in 5.4.
 
 ### 5.2 Detached control: the same verdicts before and after attaching
 
@@ -138,7 +138,7 @@ Step 1 is measured on 7.7.0.10621, run with nothing attached. Steps 2-5 have not
 
 Find which half failed with the four lines from step 2 — both `NoSuchThing` lines must print `false`; whichever prints `true` is the broken assumption.
 
-- **Property write accepted silently**: the probe writes a name that cannot exist before trusting the answer, so on such a build the `DoNotAutoExpand` row reads `unknown` and never blocks a script. Both measured builds do this — 7.5.0.7721 and 7.7.0.10621 — so `DoNotAutoExpand` has not been confirmed as `present` on any build, and the probe does not claim it. If you need certainty for one build, check the property by hand in the dissect window.
+- **Property write accepted silently**: this is why `DoNotAutoExpand` is not in the API list. Confirming it would mean writing the property and trusting the answer, but both measured builds — 7.5.0.7721 and 7.7.0.10621 — accept a name that cannot exist just as readily, so the row could only ever read `unknown`, and `unknown` never blocks a script. `UEInfoStructureDissect.LUA` still sets the property best-effort where it builds elements, and the self-test says so in one line. To judge a build by hand, watch whether elements stay collapsed in the dissect window.
 - **Unknown member read returns nil instead of raising**: the member rows still distinguish present from absent, but a `MISSING` could be a swallowed error. Confirm with `print(type(s.getElementByOffsetExact))` — `function` or `nil`.
 - **A present API reported `MISSING`**: read the error text. Anything other than an unknown member means the probe's assumption is wrong for that build, so note the message before trusting the pre-flight verdict for that member.
 
@@ -146,7 +146,7 @@ Record the `Help → About` version, the failing line and which half failed: tha
 
 ### 5.4 Measured: Cheat Engine 7.7.0.10621
 
-Run through CE's `autorun` folder, with `print`, `messageDialog` and the log captured to a file: the run directory was a copy of the installed x86_64 build, and both script files came from this branch.
+Run through CE's `autorun` folder, with `print`, `messageDialog` and the log captured to a file: the run directory was a copy of the installed x86_64 build, and both script files came from this branch. The log was taken before `DoNotAutoExpand` was dropped from the list, so it shows a fourth row and a guard line naming it; with the current list the same build prints three `present` rows, `ok` for both guards, and the advisory line.
 
 ```
 ce=7.7
@@ -190,6 +190,6 @@ done
 Reading it:
 
 - Three rows are `present`. `getElementByOffsetExact` is `nil` as a global and still `present`, because it is a method on the structure element rather than a global function; the probe reads it where it lives, so the raw-globals list is expected to show `nil` for it.
-- `DoNotAutoExpand` stays `unknown`, for the reason 5.3 gives: the element accepted the invented property name as readily as the real one, so the control is `NOT CONFIRMED` and neither write proves anything. Its name is in the 7.7 binary, but `celua.txt` does not document it.
+- `DoNotAutoExpand` stays `unknown` in this log, for the reason 5.3 gives: the element accepted the invented property name as readily as the real one, so the control is `NOT CONFIRMED` and neither write proves anything. Its name is in the 7.7 binary, but `celua.txt` does not document it. That is exactly why it is no longer listed as a requirement and appears only as the self-test's advisory line.
 - Both guards are quiet (`true` for the scanner list, `true` for the dissect list) and no load-time dialog fired — the dialog recorder saw no call at all.
-- This is the only measured build that has the APIs, and it does not report all four as `present`. No build measured so far does: the property write cannot separate a real member from an invented one, so the fourth row reads `unknown` on both 7.5 and 7.7.
+- This is the only measured build that has the APIs. At the time of the run it reported three `present` and `DoNotAutoExpand unknown`, because the property write cannot separate a real member from an invented one; the list now names only the three APIs that can be confirmed.
