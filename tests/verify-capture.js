@@ -126,6 +126,15 @@ function sectionLines(text, prefix) {
   return lines;
 }
 
+// The heading text of the section a prefix names, or '' when the doc has no such section.
+function sectionHeading(text, prefix) {
+  for (const line of text.split(/\r?\n/)) {
+    const heading = line.match(/^#{1,4}\s+(.*)$/);
+    if (heading && heading[1].trim().startsWith(prefix)) return heading[1].trim();
+  }
+  return '';
+}
+
 // The capture a section says it quotes: the first `...log` it names in backticks.
 function namedLog(text, prefix) {
   const named = sectionLines(text, prefix).join('\n').match(/`([^`]*\.log)`/);
@@ -150,6 +159,20 @@ function checkUnbacked(text) {
       const why = named === null ? 'names no log and carries no ' + UNBACKED + ' line' : 'names ' + named + ', which is not in the repo, and carries no ' + UNBACKED + ' line';
       check(label + ': a section with no committed log is marked unbacked', marked, marked ? '' : why);
     }
+  }
+}
+
+// A heading saying "Measured" promises a capture; a block marked unbacked says there is none. Both
+// at once is two signals about one block, so whichever wording is right, the section is refused. The
+// marker rule above decides whether the block is marked; this only refuses the disagreement.
+const MEASURED = /\bmeasured\b/i;
+
+function checkMeasuredHeadings(text) {
+  for (const [label, prefix] of CLAIM_SECTIONS) {
+    const heading = sectionHeading(text, prefix);
+    const marked = sectionLines(text, prefix).some((line) => line.startsWith(UNBACKED));
+    const disagrees = marked && MEASURED.test(heading);
+    check(label + ': a section headed Measured does not carry an unbacked block', !disagrees, disagrees ? 'heading "' + heading + '" above a block marked ' + UNBACKED : '');
   }
 }
 
@@ -579,6 +602,8 @@ function main(argv) {
   check('PREFLIGHT_VERIFY.md 5.4 and 5.5 quote the capture sections', markers.length > 0, markers.length + ' sections');
   // Whether each section's evidence is a committed capture or only a transcription of one.
   checkUnbacked(docText);
+  // And whether its heading agrees with the marker that answer put on the block.
+  checkMeasuredHeadings(docText);
 
   const lines = fs.readFileSync(capturePath, 'utf8').split(/\r?\n/).map((l) => l.replace(/\s+$/, ''));
   const missing = markers.filter((marker) => !lines.some((line) => line.startsWith(marker)));

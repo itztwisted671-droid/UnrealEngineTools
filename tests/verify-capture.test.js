@@ -156,6 +156,14 @@ try {
   check('a section with a log cannot claim to be unbacked', markedBacked.code === 1, 'exit=' + markedBacked.code);
   check('it names the log the repo holds', /FAIL 5\.4\.1: a section with a committed log is not marked unbacked: marked, but logs\/7\.7\.0\.10621-2026-12-02\.log is in the repo/.test(markedBacked.out), markedBacked.out);
 
+  // A heading is a signal too: "Measured" above a block marked unbacked promises a capture the
+  // marker says does not exist, so the two cannot both stand.
+  check('the headings in the doc agree with the markers', /ok {3}5\.4: a section headed Measured does not carry an unbacked block/.test(agreement.out), agreement.out);
+  const measuredHeading = claims(rewritten('measured-heading', '### 5.4 Transcribed: Cheat Engine 7.7.0.10621', '### 5.4 Measured: Cheat Engine 7.7.0.10621'));
+  check('a Measured heading over an unbacked block fails', measuredHeading.code === 1, 'exit=' + measuredHeading.code);
+  check('the heading is the only check it breaks', (measuredHeading.out.match(/^FAIL /gm) || []).length === 1, (measuredHeading.out.match(/^FAIL .*/gm) || []).join(' | '));
+  check('it quotes the heading it refused', /FAIL 5\.4: a section headed Measured does not carry an unbacked block: heading "5\.4 Measured: Cheat Engine 7\.7\.0\.10621" above a block marked \*\*Unbacked:\*\*/.test(measuredHeading.out), measuredHeading.out);
+
   // The same log under another name is not the file 5.4.1 quotes, even though every line matches.
   const renamed = path.join(sandbox, 'renamed-capture.txt');
   fs.copyFileSync(LOG, renamed);
