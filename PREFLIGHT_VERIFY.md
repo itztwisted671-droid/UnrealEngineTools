@@ -19,7 +19,7 @@ dofile(dir..'UEAPIPreflightSelfTest.LUA')
 
 Steps 1-4 stay useful when it disagrees with what you expect, or when you want to see the dialogs themselves.
 
-## 1. Pass on a current build
+## 1. Pass on a build with the APIs
 
 ```lua
 dofile(dir..'UEInfoScanner.LUA')
@@ -33,6 +33,8 @@ Expected, with **no dialog** at load:
 scan   :	true
 dissect:	true
 ```
+
+Measured on 7.7.0.10621 (5.4): both lines print `true`, with no dialog at load.
 
 ## 2. Control: prove absence is detectable
 
@@ -102,6 +104,8 @@ dofile(dir..'UEInfoScanner.LUA')
 
 Both negative runs also work unmodified on public Cheat Engine 7.5, which lacks all five APIs. There the dissect guard names the two absences it can prove — `registerStructureDissectOverride2, getElementByOffsetExact` — because 7.5's elements accept any property name, so `DoNotAutoExpand` reads `unknown` rather than `missing` (see 5.3).
 
+The same two runs were repeated on 7.7.0.10621, which does ship the APIs: nil-ing each one still produces the dialog and the console line above, so the negative paths are measured on a build that otherwise passes, not only on one that lacks everything.
+
 ## 5. Real-session checklist
 
 Steps 1-4 are the reference for exact output; this is the order to run them in on a new build.
@@ -114,10 +118,11 @@ dofile(dir..'UEAPIPreflightSelfTest.LUA')
 ```
 
 - Compare the `Cheat Engine:` line with `Help → About`. `unknown` means neither version function works on this build, which is worth noting on its own.
-- One row per API reading `present`, `MISSING` or `unknown`, then `control: unknown names raise  ok`, then both guard lines. `unknown` means the probe could not answer — no structure, or an error that does not name the member — and it never blocks a script; only `MISSING` does. Every API present with both guards `ok` means the pre-flight is a no-op here: the scripts should load with no dialog.
+- One row per API reading `present`, `MISSING` or `unknown`, then `control: unknown names raise  ok`, then both guard lines. `unknown` means the probe could not answer — no structure, or an error that does not name the member — and it never blocks a script; only `MISSING` does. Every row `present`, with both guards `ok`, means the pre-flight is a no-op here: the scripts load with no dialog. A row that stays `unknown` because the control cannot answer is also a no-op; 7.7.0.10621 is that case.
 - Without `UEInfoScanner.LUA` loaded it prints `UEAPIPreflightNeeds is not loaded` with the `dofile` line and stops, rather than reporting rows it cannot know.
 - Rerun after any `nil`-ing experiment. The self-test probes live on every run, unlike `CheckUEAPIPreflight`, whose verdict is cached per load of `UEInfoScanner.LUA`.
 - On the portable 7.5.0.7721 build this was measured on, the rows read three `MISSING` and `DoNotAutoExpand unknown`, with `control: unknown names raise  NOT CONFIRMED`. That is 7.5 doing what section 4 describes, not a failure of the run.
+- On 7.7.0.10621 the rows read `present` for `enumSectionsOfModule`, `registerStructureDissectOverride2` and `getElementByOffsetExact`, `DoNotAutoExpand unknown`, with the same `control: unknown names raise  NOT CONFIRMED`; both guard lines read `ok` (`UEInfoStructureDissect guard: ok, unknown DoNotAutoExpand`) and no dialog appeared at load. The whole log is in 5.4.
 
 ### 5.2 Detached control: the same verdicts before and after attaching
 
@@ -131,8 +136,58 @@ dofile(dir..'UEAPIPreflightSelfTest.LUA')
 
 Find which half failed with the four lines from step 2 — both `NoSuchThing` lines must print `false`; whichever prints `true` is the broken assumption.
 
-- **Property write accepted silently**: the probe writes a name that cannot exist before trusting the answer, so on such a build the `DoNotAutoExpand` row reads `unknown` and never blocks a script. Confirm by hand in the dissect window, or against the Cheat Engine release that introduced the property.
+- **Property write accepted silently**: the probe writes a name that cannot exist before trusting the answer, so on such a build the `DoNotAutoExpand` row reads `unknown` and never blocks a script. Both measured builds do this — 7.5.0.7721 and 7.7.0.10621 — so `DoNotAutoExpand` has not been confirmed as `present` on any build, and the probe does not claim it. If you need certainty for one build, check the property by hand in the dissect window.
 - **Unknown member read returns nil instead of raising**: the member rows still distinguish present from absent, but a `MISSING` could be a swallowed error. Confirm with `print(type(s.getElementByOffsetExact))` — `function` or `nil`.
 - **A present API reported `MISSING`**: read the error text. Anything other than an unknown member means the probe's assumption is wrong for that build, so note the message before trusting the pre-flight verdict for that member.
 
 Record the `Help → About` version, the failing line and which half failed: that is what settles the assumption, and the verdict for that member is untrustworthy until it is understood.
+
+### 5.4 Measured: Cheat Engine 7.7.0.10621
+
+Run through CE's `autorun` folder, with `print`, `messageDialog` and the log captured to a file: the run directory was a copy of the installed x86_64 build, and both script files came from this branch.
+
+```
+ce=7.7
+_VERSION=Lua 5.3
+scanner load ok=true err=nil
+type CheckUEAPIStatus=function: 000000001253C100 type CheckUEAPIPreflight=function: 0000000011EE6940
+raw globals:
+  enumSectionsOfModule               function
+  registerStructureDissectOverride2  function
+  getElementByOffsetExact            nil
+  DoNotAutoExpand                    nil
+statuses:
+  enumSectionsOfModule               present
+  registerStructureDissectOverride2  present
+  getElementByOffsetExact            present
+  DoNotAutoExpand                    unknown
+scanner guard -> true / true
+dissect guard -> true / true
+self-test:
+[print] UE API pre-flight self-test
+[print] Cheat Engine: 7.7.0.10621
+[print] 
+[print]   enumSectionsOfModule             present
+[print]   registerStructureDissectOverride2 present
+[print]   getElementByOffsetExact          present
+[print]   DoNotAutoExpand                  unknown
+[print]   control: unknown names raise     NOT CONFIRMED
+[print] 
+[print]   UEInfoScanner guard: ok
+[print]   UEInfoStructureDissect guard: ok, unknown DoNotAutoExpand
+[print]   note: the control failed, so the member rows rest on nil answers rather than the object refusing unknown names
+self-test ok=true err=nil
+element write control:
+  createStructure ok=true type=userdata
+  addElement ok=true type=userdata
+  write bogus name ok=true err=nil
+  write DoNotAutoExpand ok=true err=nil
+done
+```
+
+Reading it:
+
+- Three rows are `present`. `getElementByOffsetExact` is `nil` as a global and still `present`, because it is a method on the structure element rather than a global function; the probe reads it where it lives, so the raw-globals list is expected to show `nil` for it.
+- `DoNotAutoExpand` stays `unknown`, for the reason 5.3 gives: the element accepted the invented property name as readily as the real one, so the control is `NOT CONFIRMED` and neither write proves anything. Its name is in the 7.7 binary, but `celua.txt` does not document it.
+- Both guards are quiet (`true` for the scanner list, `true` for the dissect list) and no load-time dialog fired — the dialog recorder saw no call at all.
+- This is the only measured build that has the APIs, and it does not report all four as `present`. No build measured so far does: the property write cannot separate a real member from an invented one, so the fourth row reads `unknown` on both 7.5 and 7.7.
