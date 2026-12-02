@@ -127,7 +127,227 @@ function fencedBlock(text, prefix) {
   return block;
 }
 
+// --- the claim rules ------------------------------------------------------
+//
+// Every bullet under 5.4, 5.4.1 and 5.5 is prose about a capture, so each sentence shape such a
+// bullet can take is one entry below: `match` pulls that bullet's names and numbers out of it (null
+// when the bullet is not this shape) and `run` holds them to the capture the bullet quotes, printing
+// one `check` line per claim. Every entry is tried for every bullet, so a bullet that quotes several
+// things is checked for each of them, and a bullet no entry recognises fails - which is what stops a
+// reworded bullet from escaping.
+
 const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+const isRow = (line) => /^\[print\]\s+\S+\s+(present|MISSING|unknown)$/.test(line);
+const isGuard = (line) => /^(scanner|dissect) guard ->/.test(line);
+const hasRow = (lines, name, value) => lines.some((line) => new RegExp('^\\s+' + name + '\\s+' + value + '$').test(line));
+const presentRows = (lines) => lines.filter((line) => /^\s+\S+\s+present$/.test(line)).length;
+
+function guardTail(lines, which) {
+  const line = lines.find((l) => l.startsWith(which + ' guard -> '));
+  return line === undefined ? null : line.slice((which + ' guard -> ').length);
+}
+
+// A count rule only speaks for a bullet whose number is spelled out ('two', 'three').
+function numbered(bullet, pattern) {
+  const found = bullet.match(pattern);
+  return found && NUMBERS[found[1].toLowerCase()] ? found : null;
+}
+
+// 'three rows are `present`' and 'three `present` rows' say the same thing.
+function presentCountRule(sentence, { label, own, check }) {
+  const want = NUMBERS[sentence[1].toLowerCase()];
+  const got = presentRows(own);
+  check(label + ': ' + want + ' present rows', got === want, got === want ? '' : 'the capture has ' + got);
+}
+
+const CLAIM_RULES = [
+  {
+    // 5.4.1: a member dropped from the list leaves no row and no guard line, only a note.
+    match: (bullet) => bullet.match(/No `([A-Za-z0-9_]+)` row, and no guard line naming it/i),
+    run: ([, name], { label, own, check }) => {
+      const rows = own.filter((line) => isRow(line) && line.includes(name));
+      const guards = own.filter((line) => isGuard(line) && line.includes(name));
+      const advice = own.filter((line) => /^\[print\]/.test(line) && !isRow(line) && line.includes(name));
+      check(label + ': no self-test row for ' + name, rows.length === 0, rows.join(' | '));
+      check(label + ': no guard line naming ' + name, guards.length === 0, guards.join(' | '));
+      check(label + ': an advisory line mentions ' + name + ' instead', advice.length > 0, advice.length > 0 ? '' : 'no such line');
+    },
+  },
+  {
+    // 5.4.1: both guards end in the same value.
+    match: (bullet) => bullet.match(/Both guard lines read `([^`]+)`/i),
+    run: ([, want], { label, own, check }) => {
+      const scanner = guardTail(own, 'scanner');
+      const dissect = guardTail(own, 'dissect');
+      check(label + ': the scanner guard reads ' + want, scanner !== null && scanner === want, scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
+      check(label + ': the dissect guard reads ' + want, dissect !== null && dissect === want, dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
+    },
+  },
+  {
+    // 5.4: each guard has its own quiet verdict.
+    match: (bullet) => bullet.match(/Both guards are quiet \(`([^`]+)` for the scanner list, `([^`]+)` for the dissect list\)/i),
+    run: ([, scannerWants, dissectWants], { label, own, check }) => {
+      const verdict = (tail) => (tail === null ? null : tail.split(' / ')[0]);
+      const scanner = guardTail(own, 'scanner');
+      const dissect = guardTail(own, 'dissect');
+      check(label + ': the scanner guard reports ' + scannerWants, verdict(scanner) === scannerWants, scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
+      check(label + ': the dissect guard reports ' + dissectWants, verdict(dissect) === dissectWants, dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
+    },
+  },
+  {
+    match: (bullet) => numbered(bullet, /(\w+) rows are `present`/i),
+    run: presentCountRule,
+  },
+  {
+    match: (bullet) => numbered(bullet, /(\w+) `present` rows/i),
+    run: presentCountRule,
+  },
+  {
+    // 5.4: a status row keeps the value the prose gives it.
+    match: (bullet) => bullet.match(/`(\w+)` stays `(\w+)`/),
+    run: ([, name, value], { label, own, check }) => {
+      const good = hasRow(own, name, value);
+      check(label + ': ' + name + ' reads ' + value, good, good ? '' : 'no such row');
+    },
+  },
+  {
+    // 5.4: one name, one value as a global and another in the status list.
+    match: (bullet) => bullet.match(/`(\w+)` is `(\w+)` as a global and still `(\w+)`/),
+    run: ([, name, asGlobal, inList], { label, own, check }) => {
+      const asGlobalRow = hasRow(own, name, asGlobal);
+      const asListed = hasRow(own, name, inList);
+      check(label + ': ' + name + ' is ' + asGlobal + ' as a global', asGlobalRow, asGlobalRow ? '' : 'no such row');
+      check(label + ': ' + name + ' is ' + inList + ' in the status list', asListed, asListed ? '' : 'no such row');
+    },
+  },
+  {
+    // 5.4: that capture predates the tally, so a tally in it would make the note wrong.
+    match: (bullet) => bullet.match(/has no dialog tally/i),
+    run: (_, { label, own, check }) => {
+      const got = own.filter((line) => /^dialogs total=/.test(line));
+      check(label + ': the capture has no dialog tally', got.length === 0, got.join(' | '));
+    },
+  },
+  {
+    match: (bullet) => bullet.match(/absence of any `\[messageDialog\]` line/i),
+    run: (_, { label, own, check }) => {
+      const got = own.filter((line) => /^\[messageDialog\]/.test(line));
+      check(label + ': no messageDialog line appears', got.length === 0, got.join(' | '));
+    },
+  },
+  {
+    // 5.5: the build lacks every API, and each guard asks only for what its own caller needs.
+    match: (bullet) => bullet.match(/Both guards refuse on this build and name only what their caller needs: the scanner asks for `([^`]+)`, the dissect guard for `([^`]+)` and `([^`]+)`/i),
+    run: ([, only, first, second], { label, own, check }) => {
+      const verdictOf = (line) => (line === null ? null : line.split(' / ')[0]);
+      const namesIn = (line) => (line === null ? '' : line.split(' / ').slice(1).join(' / '));
+      const scanner = guardTail(own, 'scanner');
+      const dissect = guardTail(own, 'dissect');
+      check(label + ': the scanner guard refuses', verdictOf(scanner) === 'false', scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
+      check(label + ': the scanner guard asks for ' + only, namesIn(scanner).includes(only), namesIn(scanner) || 'names nothing');
+      check(label + ': the scanner guard asks for nothing else', !namesIn(scanner).includes(first) && !namesIn(scanner).includes(second), namesIn(scanner));
+      check(label + ': the dissect guard refuses', verdictOf(dissect) === 'false', dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
+      check(label + ': the dissect guard asks for ' + first + ' and ' + second, namesIn(dissect).includes(first) && namesIn(dissect).includes(second), namesIn(dissect) || 'names nothing');
+      check(label + ': the dissect guard asks for nothing else', !namesIn(dissect).includes(only), namesIn(dissect));
+    },
+  },
+  {
+    // 5.5: the count of dialogs, the tally and the moments they came at all have to agree.
+    match: (bullet) => {
+      const found = bullet.match(/(\w+) dialogs, at (\w+) different moments/i);
+      return found && NUMBERS[found[1].toLowerCase()] && NUMBERS[found[2].toLowerCase()] ? found : null;
+    },
+    run: ([, dialogsWanted, momentsWanted], { label, own, check }) => {
+      const want = NUMBERS[dialogsWanted.toLowerCase()];
+      const atMoments = NUMBERS[momentsWanted.toLowerCase()];
+      check(label + ': ' + want + ' dialogs, ' + atMoments + ' moments', want === atMoments, want === atMoments ? '' : 'the sentence disagrees with itself');
+      const tally = own.find((line) => /^dialogs total=\d+$/.test(line));
+      const total = tally === undefined ? null : Number(tally.split('=')[1]);
+      check(label + ': the tally reads ' + want, total === want, tally === undefined ? 'no dialogs total= line' : 'reads ' + tally);
+      const raised = own.filter((line) => /^\[messageDialog\]/.test(line)).length;
+      check(label + ': ' + atMoments + ' dialog lines', raised === atMoments, raised === atMoments ? '' : 'the capture has ' + raised);
+      const atRegistration = own.find((line) => /^\s+dialogs after registration attempt=\d+$/.test(line));
+      const registrationTotal = atRegistration === undefined ? null : Number(atRegistration.split('=')[1]);
+      check(label + ': the registration attempt brings it to ' + atMoments, registrationTotal === atMoments, registrationTotal === atMoments ? '' : atRegistration === undefined ? 'no registration tally' : 'reads ' + atRegistration.trim());
+    },
+  },
+  {
+    // 5.5: a count line still reads the number the prose gives it.
+    match: (bullet) => bullet.match(/`([^`]+)` stays at (\d+)/),
+    run: ([, which, at], { label, own, check }) => {
+      const want = Number(at);
+      const line = own.find((l) => l.startsWith(which + '='));
+      const got = line === undefined ? null : Number(line.slice(which.length + 1));
+      check(label + ': ' + which + ' stays at ' + want, got === want, got === want ? '' : line === undefined ? 'no such line' : 'reads ' + line);
+    },
+  },
+  {
+    match: (bullet) => numbered(bullet, /read (\w+) `MISSING`/i),
+    run: (sentence, { label, own, check }) => {
+      const want = NUMBERS[sentence[1].toLowerCase()];
+      const got = own.filter((line) => /^\[print\]\s+\S+\s+MISSING$/.test(line)).length;
+      check(label + ': ' + want + ' MISSING rows', got === want, got === want ? '' : 'the capture has ' + got);
+    },
+  },
+  {
+    // 5.5: the property is noted, and the absence of a row is the point of the note.
+    match: (bullet) => bullet.match(/The `([A-Za-z0-9_]+)` advisory line is there and no row is/i),
+    run: ([, name], { label, own, check }) => {
+      const rows = own.filter((line) => isRow(line) && line.includes(name));
+      const advice = own.filter((line) => /^\[print\]/.test(line) && !isRow(line) && line.includes(name));
+      check(label + ': no self-test row for ' + name, rows.length === 0, rows.join(' | '));
+      check(label + ': an advisory line mentions ' + name, advice.length > 0, advice.length > 0 ? '' : 'no such line');
+    },
+  },
+  {
+    // 5.5: the version the self-test printed.
+    match: (bullet) => bullet.match(/`Cheat Engine: ([\d.]+)`/),
+    run: ([, version], { label, own, check }) => {
+      const printed = '[print] Cheat Engine: ' + version;
+      const found = own.some((line) => line.trim() === printed);
+      check(label + ': the self-test prints ' + version, found, found ? '' : 'no ' + printed);
+    },
+  },
+  {
+    // 5.5: the registration call returned, whatever its caller then did with that.
+    match: (bullet) => bullet.match(/the registration attempt returned `([^`]+)`/i),
+    run: ([, want], { label, own, check }) => {
+      const line = own.find((l) => /^\s+call ok=\w+ returned=/.test(l));
+      const got = line === undefined ? null : line.trim().split('returned=')[1].split(' / ')[0];
+      check(label + ': the registration attempt returned ' + want, got === want, line === undefined ? 'no registration call line' : 'reads ' + line.trim());
+    },
+  },
+  {
+    // A literal quoted as a capture line has to be in whichever capture its sentence names. This is
+    // the broad rule, so it reports how many literals it checked: a bullet of nothing but plain
+    // words must stay unrecognised rather than be waved through by the backticks it does not have.
+    match: (bullet) => bullet.match(/`[^`]+`/),
+    run: (_, { bullet, label, own, check, targetOf }) => {
+      let checked = 0;
+      for (const sentence of bullet.split(/(?<=\.)\s+/)) {
+        const target = targetOf(sentence);
+        for (const literal of [...sentence.matchAll(/`([^`]+)`/g)].map((m) => m[1])) {
+          if (literal.includes('=') || literal.includes(' -> ')) {
+            checked++;
+            const found = target.lines.some((line) => line.includes(literal));
+            check(label + ': ' + target.name + ' has ' + literal, found, found ? '' : 'not there');
+          } else if (/^\S+ \S+$/.test(literal)) {
+            checked++;
+            // A two-word literal is a member row ('DoNotAutoExpand unknown'), a section label
+            // ('dissect registration') or a value quoted from one ('NOT CONFIRMED').
+            const [namePart, valuePart] = literal.split(' ');
+            const asSection = own.some((line) => line.trim() === literal + ':');
+            const asRow = hasRow(own, namePart, valuePart);
+            const found = asSection || asRow || own.some((line) => line.includes(literal));
+            check(label + ': the capture has ' + literal, found, found ? '' : 'not there');
+          }
+        }
+      }
+      return checked;
+    },
+  },
+];
 
 // Holds a section's prose to the capture it quotes, so a rewrite of either side has to agree with
 // the other. A literal in a sentence that names 5.5 is checked against 5.5's block, one that names
@@ -141,14 +361,6 @@ function checkClaims(options) {
     fail(label + ': has bullets to check', 'no bullets found under ' + label);
     return;
   }
-  const isRow = (line) => /^\[print\]\s+\S+\s+(present|MISSING|unknown)$/.test(line);
-  const isGuard = (line) => /^(scanner|dissect) guard ->/.test(line);
-  const hasRow = (lines, name, value) => lines.some((line) => new RegExp('^\\s+' + name + '\\s+' + value + '$').test(line));
-  const guardTail = (lines, which) => {
-    const line = lines.find((l) => l.startsWith(which + ' guard -> '));
-    return line === undefined ? null : line.slice((which + ' guard -> ').length);
-  };
-  const presentRows = (lines) => lines.filter((line) => /^\s+\S+\s+present$/.test(line)).length;
   const targetOf = (sentence) => {
     if (/5\.5/.test(sentence)) return { lines: blocks['5.5'] || [], name: 'the 5.5 block' };
     if (/5\.4\.1|2026-12-02/.test(sentence)) return { lines: log, name: 'the committed log' };
@@ -156,174 +368,15 @@ function checkClaims(options) {
   };
 
   for (const bullet of bullets) {
-    // A bullet no rule understands would pass unexamined, so each one has to be recognised.
+    const context = { bullet, label, own, check, targetOf };
     let matched = 0;
-    const negative = bullet.match(/No `([A-Za-z0-9_]+)` row, and no guard line naming it/i);
-    if (negative) {
-      matched++;
-      const name = negative[1];
-      const rows = own.filter((line) => isRow(line) && line.includes(name));
-      const guards = own.filter((line) => isGuard(line) && line.includes(name));
-      const advice = own.filter((line) => /^\[print\]/.test(line) && !isRow(line) && line.includes(name));
-      check(label + ': no self-test row for ' + name, rows.length === 0, rows.join(' | '));
-      check(label + ': no guard line naming ' + name, guards.length === 0, guards.join(' | '));
-      check(label + ': an advisory line mentions ' + name + ' instead', advice.length > 0, advice.length > 0 ? '' : 'no such line');
+    for (const rule of CLAIM_RULES) {
+      const found = rule.match(bullet);
+      if (!found) continue;
+      // A rule returns how many claims it checked when it can check more than one.
+      const checked = rule.run(found, context);
+      matched += typeof checked === 'number' ? checked : 1;
     }
-
-    const read = bullet.match(/Both guard lines read `([^`]+)`/i);
-    if (read) {
-      matched++;
-      const want = read[1];
-      const scanner = guardTail(own, 'scanner');
-      const dissect = guardTail(own, 'dissect');
-      check(label + ': the scanner guard reads ' + want, scanner !== null && scanner === want, scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
-      check(label + ': the dissect guard reads ' + want, dissect !== null && dissect === want, dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
-    }
-
-    const quiet = bullet.match(/Both guards are quiet \(`([^`]+)` for the scanner list, `([^`]+)` for the dissect list\)/i);
-    if (quiet) {
-      matched++;
-      const scanner = guardTail(own, 'scanner');
-      const dissect = guardTail(own, 'dissect');
-      const verdict = (tail) => (tail === null ? null : tail.split(' / ')[0]);
-      check(label + ': the scanner guard reports ' + quiet[1], verdict(scanner) === quiet[1], scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
-      check(label + ': the dissect guard reports ' + quiet[2], verdict(dissect) === quiet[2], dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
-    }
-
-    for (const counted of [bullet.match(/(\w+) rows are `present`/i), bullet.match(/(\w+) `present` rows/i)]) {
-      if (!counted || !NUMBERS[counted[1].toLowerCase()]) continue;
-      matched++;
-      const want = NUMBERS[counted[1].toLowerCase()];
-      const got = presentRows(own);
-      check(label + ': ' + want + ' present rows', got === want, got === want ? '' : 'the capture has ' + got);
-    }
-
-    const stays = bullet.match(/`(\w+)` stays `(\w+)`/);
-    if (stays) {
-      matched++;
-      const good = hasRow(own, stays[1], stays[2]);
-      check(label + ': ' + stays[1] + ' reads ' + stays[2], good, good ? '' : 'no such row');
-    }
-
-    const both = bullet.match(/`(\w+)` is `(\w+)` as a global and still `(\w+)`/);
-    if (both) {
-      matched++;
-      const asGlobal = hasRow(own, both[1], both[2]);
-      const inList = hasRow(own, both[1], both[3]);
-      check(label + ': ' + both[1] + ' is ' + both[2] + ' as a global', asGlobal, asGlobal ? '' : 'no such row');
-      check(label + ': ' + both[1] + ' is ' + both[3] + ' in the status list', inList, inList ? '' : 'no such row');
-    }
-
-    if (/has no dialog tally/i.test(bullet)) {
-      matched++;
-      const got = own.filter((line) => /^dialogs total=/.test(line));
-      check(label + ': the capture has no dialog tally', got.length === 0, got.join(' | '));
-    }
-    if (/absence of any `\[messageDialog\]` line/i.test(bullet)) {
-      matched++;
-      const got = own.filter((line) => /^\[messageDialog\]/.test(line));
-      check(label + ': no messageDialog line appears', got.length === 0, got.join(' | '));
-    }
-
-    // 5.5's bullets: the 7.5 run has no log file, so its own block is the only evidence there is.
-    const refusal = bullet.match(/Both guards refuse on this build and name only what their caller needs: the scanner asks for `([^`]+)`, the dissect guard for `([^`]+)` and `([^`]+)`/i);
-    if (refusal) {
-      matched++;
-      const [only, first, second] = [refusal[1], refusal[2], refusal[3]];
-      const verdictOf = (line) => (line === null ? null : line.split(' / ')[0]);
-      const namesIn = (line) => (line === null ? '' : line.split(' / ').slice(1).join(' / '));
-      const scanner = guardTail(own, 'scanner');
-      const dissect = guardTail(own, 'dissect');
-      check(label + ': the scanner guard refuses', verdictOf(scanner) === 'false', scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
-      check(label + ': the scanner guard asks for ' + only, namesIn(scanner).includes(only), namesIn(scanner) || 'names nothing');
-      check(label + ': the scanner guard asks for nothing else', !namesIn(scanner).includes(first) && !namesIn(scanner).includes(second), namesIn(scanner));
-      check(label + ': the dissect guard refuses', verdictOf(dissect) === 'false', dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
-      check(label + ': the dissect guard asks for ' + first + ' and ' + second, namesIn(dissect).includes(first) && namesIn(dissect).includes(second), namesIn(dissect) || 'names nothing');
-      check(label + ': the dissect guard asks for nothing else', !namesIn(dissect).includes(only), namesIn(dissect));
-    }
-
-    const moments = bullet.match(/(\w+) dialogs, at (\w+) different moments/i);
-    if (moments && NUMBERS[moments[1].toLowerCase()] && NUMBERS[moments[2].toLowerCase()]) {
-      matched++;
-      const want = NUMBERS[moments[1].toLowerCase()];
-      const atMoments = NUMBERS[moments[2].toLowerCase()];
-      check(label + ': ' + want + ' dialogs, ' + atMoments + ' moments', want === atMoments, want === atMoments ? '' : 'the sentence disagrees with itself');
-      const tally = own.find((line) => /^dialogs total=\d+$/.test(line));
-      const total = tally === undefined ? null : Number(tally.split('=')[1]);
-      check(label + ': the tally reads ' + want, total === want, tally === undefined ? 'no dialogs total= line' : 'reads ' + tally);
-      const raised = own.filter((line) => /^\[messageDialog\]/.test(line)).length;
-      check(label + ': ' + atMoments + ' dialog lines', raised === atMoments, raised === atMoments ? '' : 'the capture has ' + raised);
-      const atRegistration = own.find((line) => /^\s+dialogs after registration attempt=\d+$/.test(line));
-      const registrationTotal = atRegistration === undefined ? null : Number(atRegistration.split('=')[1]);
-      check(label + ': the registration attempt brings it to ' + atMoments, registrationTotal === atMoments, registrationTotal === atMoments ? '' : atRegistration === undefined ? 'no registration tally' : 'reads ' + atRegistration.trim());
-    }
-
-    const staysAt = bullet.match(/`([^`]+)` stays at (\d+)/);
-    if (staysAt) {
-      matched++;
-      const which = staysAt[1];
-      const want = Number(staysAt[2]);
-      const line = own.find((l) => l.startsWith(which + '='));
-      const got = line === undefined ? null : Number(line.slice(which.length + 1));
-      check(label + ': ' + which + ' stays at ' + want, got === want, got === want ? '' : line === undefined ? 'no such line' : 'reads ' + line);
-    }
-
-    const missingRows = bullet.match(/read (\w+) `MISSING`/i);
-    if (missingRows && NUMBERS[missingRows[1].toLowerCase()]) {
-      matched++;
-      const want = NUMBERS[missingRows[1].toLowerCase()];
-      const got = own.filter((line) => /^\[print\]\s+\S+\s+MISSING$/.test(line)).length;
-      check(label + ': ' + want + ' MISSING rows', got === want, got === want ? '' : 'the capture has ' + got);
-    }
-
-    const advisoryNote = bullet.match(/The `([A-Za-z0-9_]+)` advisory line is there and no row is/i);
-    if (advisoryNote) {
-      matched++;
-      const name = advisoryNote[1];
-      const rows = own.filter((line) => isRow(line) && line.includes(name));
-      const advice = own.filter((line) => /^\[print\]/.test(line) && !isRow(line) && line.includes(name));
-      check(label + ': no self-test row for ' + name, rows.length === 0, rows.join(' | '));
-      check(label + ': an advisory line mentions ' + name, advice.length > 0, advice.length > 0 ? '' : 'no such line');
-    }
-
-    const versionLine = bullet.match(/`Cheat Engine: ([\d.]+)`/);
-    if (versionLine) {
-      matched++;
-      const printed = '[print] Cheat Engine: ' + versionLine[1];
-      const found = own.some((line) => line.trim() === printed);
-      check(label + ': the self-test prints ' + versionLine[1], found, found ? '' : 'no ' + printed);
-    }
-
-    const registration = bullet.match(/the registration attempt returned `([^`]+)`/i);
-    if (registration) {
-      matched++;
-      const want = registration[1];
-      const line = own.find((l) => /^\s+call ok=\w+ returned=/.test(l));
-      const got = line === undefined ? null : line.trim().split('returned=')[1].split(' / ')[0];
-      check(label + ': the registration attempt returned ' + want, got === want, line === undefined ? 'no registration call line' : 'reads ' + line.trim());
-    }
-
-    // A literal quoted as a capture line has to be in whichever capture its sentence names.
-    for (const sentence of bullet.split(/(?<=\.)\s+/)) {
-      const target = targetOf(sentence);
-      for (const literal of [...sentence.matchAll(/`([^`]+)`/g)].map((m) => m[1])) {
-        if (literal.includes('=') || literal.includes(' -> ')) {
-          matched++;
-          const found = target.lines.some((line) => line.includes(literal));
-          check(label + ': ' + target.name + ' has ' + literal, found, found ? '' : 'not there');
-        } else if (/^\S+ \S+$/.test(literal)) {
-          matched++;
-          // A two-word literal is a member row ('DoNotAutoExpand unknown'), a section label
-          // ('dissect registration') or a value quoted from one ('NOT CONFIRMED').
-          const [namePart, valuePart] = literal.split(' ');
-          const asSection = own.some((line) => line.trim() === literal + ':');
-          const asRow = hasRow(own, namePart, valuePart);
-          const found = asSection || asRow || own.some((line) => line.includes(literal));
-          check(label + ': the capture has ' + literal, found, found ? '' : 'not there');
-        }
-      }
-    }
-
     check(label + ': this bullet is checked by a rule', matched > 0, matched > 0 ? '' : 'no rule matched: ' + bullet.slice(0, 120));
   }
 }
