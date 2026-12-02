@@ -142,7 +142,27 @@ to leave the sandbox and print its path.
 
 ## Hashes and the archived logs
 
-`script-hashes.txt` lists the sha256 of the three scripts the driver loads; regenerate it after
-any change to them. The two older captures quoted in `PREFLIGHT_VERIFY.md` have no log file in
-this repo, so they can be read but not diffed against a fresh run; the 2026-12-02 run on
-7.7.0.10621 is committed as `logs/7.7.0.10621-2026-12-02.log`.
+`script-hashes.txt` lists the sha256 of the driver and the three scripts it loads; regenerate it
+after any change to them, with the command in its header. The two older captures quoted in
+`PREFLIGHT_VERIFY.md` have no log file in this repo, so they can be read but not diffed against a
+fresh run; the 2026-12-02 run on 7.7.0.10621 is committed as
+`logs/7.7.0.10621-2026-12-02.log`.
+
+## Judging a capture by check
+
+`tests/verify-capture.js` judges a capture instead of a reader doing it. It reads the sections
+`PREFLIGHT_VERIFY.md` 5.4 and 5.5 record, takes the label from each line (the value is left free,
+since it differs between builds), and fails if the capture is missing one or does not end with
+`done`. It also recomputes every hash in `script-hashes.txt` against the file it names.
+
+```
+node tests/verify-capture.js --capture "%TEMP%\ue-preflight\run-capture-7.7-1.3528.txt"
+```
+
+Given a capture, it looks for `run.txt` beside it and checks that the record names this capture
+and carries the same hashes, which is what ties the log to the driver and scripts that produced
+it: `scan-mcc.ps1` now writes a `script hashes` line for that purpose. A capture with no run
+record, or one made before that line existed, fails the provenance checks; `--sections-only`
+judges the sections and the hash file alone and says so in its output. Exit 0 when it passes, 1
+when it does not, 2 on bad usage. `tests/run.sh` runs it on the committed 7.7 log with
+`--sections-only`, so the parser and the hash file cannot rot unnoticed.

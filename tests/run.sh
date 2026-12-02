@@ -24,6 +24,10 @@ fi
 # the same parse lines a second time.
 "$run" syntax.js
 "$run" preflight.js --skip-parse
+# verify-capture.js judges a capture instead of a reader judging it: the archived 7.7 log is the
+# fixture, so this fails if the doc stops naming a section the driver prints, or the hash file
+# and the files it covers drift apart. Provenance is not checked here: the log has no run.txt.
+"$run" verify-capture.js --capture ../logs/7.7.0.10621-2026-12-02.log --sections-only
 # The runner's own checks drive scan-mcc.ps1 end to end with stand-in processes and
 # a stub Cheat Engine, so they need Windows PowerShell and nothing else.
 if command -v powershell.exe >/dev/null 2>&1; then

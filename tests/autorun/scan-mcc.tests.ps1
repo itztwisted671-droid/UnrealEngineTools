@@ -156,6 +156,8 @@ try {
   Check 'run.txt records exit 0' ((Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'exit code') -eq '0') (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'exit code')
   Check 'run.txt records the target pid' ((Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'target pid') -eq "$standInId") (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'target pid')
   Check 'run.txt records the target command line' ($null -ne (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'target command line')) ''
+  $hashes1 = Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'script hashes'
+  Check 'run.txt records the hashes of the driver and its scripts' (($hashes1 -match 'preflight_driver\.lua') -and ($hashes1 -match 'UEInfoScanner\.LUA') -and ($hashes1 -match 'UEInfoStructureDissect\.LUA') -and ($hashes1 -match 'UEAPIPreflightSelfTest\.LUA')) $hashes1
   if ($serviceLive) {
     Check 'warning: possible false allow printed on a pass' ($r1.Output -match 'WARNING: possible false allow') ''
     Check 'warning: the machine-wide note is not repeated' (-not ($r1.Output -match 'note: ')) ''

@@ -117,6 +117,24 @@ function Get-FileSha256 {
   try { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() } catch { return $null }
 }
 
+# sha256 of the driver and the three scripts it loads, in script-hashes.txt form and order, so
+# a capture can be tied to the files that produced it. tests/verify-capture.js compares the two.
+function Get-ScriptHashes {
+  $entries = @(
+    'UEInfoScanner.LUA',
+    'UEAPIPreflightSelfTest.LUA',
+    'UEInfoStructureDissect.LUA',
+    'tests/autorun/preflight_driver.lua'
+  )
+  $parts = @()
+  foreach ($entry in $entries) {
+    $hash = Get-FileSha256 -Path (Join-Path $repo $entry)
+    if (-not $hash) { return $null }
+    $parts += "$hash  $entry"
+  }
+  return ($parts -join '; ')
+}
+
 # Names of this process's ancestors, nearest first. Stops where the chain breaks: a
 # launcher that has already exited leaves a parent id that no longer resolves.
 function Get-ProcessAncestry {
@@ -401,6 +419,9 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($drvOut, $drv, $utf8NoBom)
 Write-Host "configured: $wrapOut"
 Write-Host "configured: $drvOut"
+
+# recorded for every run that gets this far, so the capture can be verified against the scripts
+$record['script hashes'] = Get-ScriptHashes
 
 if ($ConfigureOnly) {
   Write-Host "== configure only: no Cheat Engine launched"
