@@ -1,7 +1,8 @@
---Attaches Cheat Engine to a running game, then hands the capture to preflight_driver.lua
---beside this file. Edit ROOT (the folder holding the three .LUA files), TARGET (process name)
---and LOG (attach log, or nil for console only). ROOT and LOG in preflight_driver.lua must
---point at the same folder and capture file. Run it from Cheat Engine's autorun folder, or
+--Attaches Cheat Engine to a running game, then hands the capture to the driver named in
+--DRIVER. Edit ROOT (the folder holding the three .LUA files), TARGET (process name), LOG
+--(attach log, or nil for console only) and DRIVER (preflight_driver.lua, or a configured copy
+--of it whose own ROOT and LOG already point at this folder and capture file). Run it from
+--Cheat Engine's autorun folder, or
 --through Table -> Lua Engine:  dofile('<ROOT>/tests/autorun/run_on_game.lua')
 --A failed attach stops with one dialog and loads neither script, so no capture is written
 --that could be mistaken for a scan of the game. It has not been exercised on a game process:
@@ -10,6 +11,7 @@
 local ROOT   = 'C:/path/to/UnrealEngineTools/'
 local TARGET = 'MCC-Win64-Shipping.exe'
 local LOG    = nil --edit: attach log path, or nil
+local DRIVER = ROOT .. 'tests/autorun/preflight_driver.lua' --edit: a configured copy works too
 
 local out
 if LOG and io and io.open then
@@ -42,7 +44,7 @@ if not (okOpen and opened) then
   return
 end
 
-local okDriver, driverErr = pcall(dofile, ROOT .. 'tests/autorun/preflight_driver.lua')
+local okDriver, driverErr = pcall(dofile, DRIVER)
 if not okDriver then
-  messageDialog('preflight_driver.lua failed: ' .. tostring(driverErr), mtError, mbOK)
+  messageDialog('preflight driver failed: ' .. tostring(driverErr) .. ' (' .. DRIVER .. ')', mtError, mbOK)
 end
