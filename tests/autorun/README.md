@@ -129,7 +129,9 @@ no game and no real Cheat Engine: a copy of Windows PowerShell stands in for the
 line carries `-no-eac` or not) and a `.cmd` stub stands in for `cheatengine-x86_64.exe`, writing the
 attach log and capture the way the Lua files would. The runner's `-OutDir` is inside a sandbox under
 `%TEMP%`, so nothing outside it is written. The cases cover the wait (found and timed out), a refusal
-without `-no-eac`, the false-allow warning, the capture name built from both builds, `run.txt`, the
+without `-no-eac`, both exit 4 paths (no Cheat Engine found, and a Cheat Engine with no `autorun`
+folder beside it), the exit 5 refusal when an `autorun` file is already there and `-Force` was not
+given (leaving that file untouched), the false-allow warning, the capture name built from both builds, `run.txt`, the
 kill scope (its own Cheat Engine stopped, another one left alone), the `-Timeout` expiry that exits
 6 when no capture ever arrives, and autorun restore and removal,
 including both failed-restore branches — the backup deleted mid-run, and the backup intact while the

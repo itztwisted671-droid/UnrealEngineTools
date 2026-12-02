@@ -295,6 +295,48 @@ try {
   Check 'timeout: no capture written' (-not (Get-ChildItem -LiteralPath $out7 -Filter 'run-capture-*.txt' -ErrorAction SilentlyContinue)) ''
   Check 'timeout: the copy this run installed is removed' (-not (Test-Path -LiteralPath $ce7.Autorun)) ''
   Stop-Process -Id $slowId -Force -ErrorAction SilentlyContinue
+
+  # --- 8. no Cheat Engine found --------------------------------------------
+  $out8 = Join-Path $sandbox 'out8'
+  $ghost = Join-Path $sandbox 'not-installed\cheatengine-x86_64.exe'
+  $noCeId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 2
+  $r8 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ghost, '-OutDir', $out8)
+  Check 'no cheat engine: exit 4' ($r8.Code -eq 4) "exit=$($r8.Code)"
+  Check 'no cheat engine: says how to point at one' ($r8.Output -match 'Cheat Engine not found: install it, or pass -CheatEngine') ''
+  Check 'no cheat engine: run.txt records exit 4' ((Get-RecordValue -Path (Join-Path $out8 'run.txt') -Key 'exit code') -eq '4') (Get-RecordValue -Path (Join-Path $out8 'run.txt') -Key 'exit code')
+  Check 'no cheat engine: no capture written' (-not (Get-ChildItem -LiteralPath $out8 -Filter 'run-capture-*.txt' -ErrorAction SilentlyContinue)) ''
+  Stop-Process -Id $noCeId -Force -ErrorAction SilentlyContinue
+
+  # --- 9. Cheat Engine found, but no autorun folder beside it ---------------
+  # ping.exe stands in for the binary: the runner stops before launching it, so what the file
+  # does never matters, only that it exists in a directory with no autorun in it.
+  $out9 = Join-Path $sandbox 'out9'
+  $bare = Join-Path $sandbox 'ce-bare'
+  New-Item -ItemType Directory -Force -Path $bare | Out-Null
+  Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\ping.exe') -Destination (Join-Path $bare 'cheatengine-x86_64.exe')
+  $noDirId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 2
+  $r9 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', (Join-Path $bare 'cheatengine-x86_64.exe'), '-OutDir', $out9)
+  Check 'no autorun folder: exit 4' ($r9.Code -eq 4) "exit=$($r9.Code)"
+  Check 'no autorun folder: names the folder it wants' ($r9.Output -match 'MISSING autorun folder: .*ce-bare\\autorun') ''
+  Check 'no autorun folder: run.txt records exit 4' ((Get-RecordValue -Path (Join-Path $out9 'run.txt') -Key 'exit code') -eq '4') (Get-RecordValue -Path (Join-Path $out9 'run.txt') -Key 'exit code')
+  Check 'no autorun folder: no capture written' (-not (Get-ChildItem -LiteralPath $out9 -Filter 'run-capture-*.txt' -ErrorAction SilentlyContinue)) ''
+  Stop-Process -Id $noDirId -Force -ErrorAction SilentlyContinue
+
+  # --- 10. an autorun file is already there and -Force was not given ---------
+  $out10 = Join-Path $sandbox 'out10'
+  $ce10 = New-StubCheatEngine -Name 'ce10' -Mode 'done' -OutDir $out10
+  Set-Content -LiteralPath $ce10.Autorun -Value $sentinel -Encoding ASCII
+  $leftId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 2
+  $r10 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce10.Exe, '-OutDir', $out10)
+  Check 'autorun already present: exit 5' ($r10.Code -eq 5) "exit=$($r10.Code)"
+  Check 'autorun already present: asks for -Force' ($r10.Output -match 'already exists \(another run, or a leftover copy\)\. Re-run with -Force') ''
+  Check 'autorun already present: run.txt records exit 5' ((Get-RecordValue -Path (Join-Path $out10 'run.txt') -Key 'exit code') -eq '5') (Get-RecordValue -Path (Join-Path $out10 'run.txt') -Key 'exit code')
+  Check 'autorun already present: the file is left exactly as it was' ((Get-Content -LiteralPath $ce10.Autorun -Raw).TrimEnd() -eq $sentinel) ((Get-Content -LiteralPath $ce10.Autorun -Raw).TrimEnd())
+  Check 'autorun already present: no capture written' (-not (Get-ChildItem -LiteralPath $out10 -Filter 'run-capture-*.txt' -ErrorAction SilentlyContinue)) ''
+  Stop-Process -Id $leftId -Force -ErrorAction SilentlyContinue
 }
 finally {
   Stop-Tracked
