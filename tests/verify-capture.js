@@ -44,6 +44,7 @@ function usage() {
   console.log('       --capture       the run-capture-*.txt to judge');
   console.log('       --run           the run.txt it belongs to (default: run.txt beside the capture)');
   console.log('       --sections-only judge the sections and the hash file, not the capture\'s provenance');
+  console.log('       --claims        hold the log to the bullets under 5.4.1');
   console.log('       --doc, --hashes override PREFLIGHT_VERIFY.md and script-hashes.txt');
 }
 
@@ -63,8 +64,8 @@ function markerOf(line) {
 }
 
 // Sections 5.4 and 5.5 (and 5.4.1, which has no block of its own) in doc order, deduplicated.
-function sectionMarkers(docPath) {
-  const lines = fs.readFileSync(docPath, 'utf8').split(/\r?\n/);
+function sectionMarkers(text) {
+  const lines = text.split(/\r?\n/);
   const markers = [];
   let inSection = false;
   let inFence = false;
@@ -85,6 +86,73 @@ function sectionMarkers(docPath) {
     if (marker && !markers.includes(marker)) markers.push(marker);
   }
   return markers;
+}
+
+// The bullets under 5.4.1, with the '- ' removed: each says what the committed 7.7 log shows.
+function claimBullets(text) {
+  const bullets = [];
+  let inSection = false;
+  for (const line of text.split(/\r?\n/)) {
+    const heading = line.match(/^#{1,4}\s+(.*)$/);
+    if (heading) {
+      inSection = /^5\.4\.1(\s|$)/.test(heading[1].trim());
+      continue;
+    }
+    if (inSection && /^-\s+/.test(line)) bullets.push(line.replace(/^-\s+/, ''));
+  }
+  return bullets;
+}
+
+const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+// Reads the 5.4.1 prose and holds the log to it, so a rewrite of either side has to agree with
+// the other. A self-test row is a member listing ('[print]   name   present'); the advisory note
+// that mentions a name is not a row, which is the distinction the first bullet draws.
+function checkClaims(lines, bullets) {
+  if (!bullets.length) {
+    fail('PREFLIGHT_VERIFY.md 5.4.1 still has bullets to check', 'no bullets under 5.4.1');
+    return;
+  }
+  const isRow = (line) => /^\[print\]\s+\S+\s+(present|MISSING|unknown)$/.test(line);
+  const isGuard = (line) => /^(scanner|dissect) guard ->/.test(line);
+
+  for (const bullet of bullets) {
+    const negative = bullet.match(/No `([A-Za-z0-9_]+)` row, and no guard line naming it/i);
+    if (negative) {
+      const name = negative[1];
+      const rows = lines.filter((line) => isRow(line) && line.includes(name));
+      const guards = lines.filter((line) => isGuard(line) && line.includes(name));
+      const advice = lines.filter((line) => /^\[print\]/.test(line) && !isRow(line) && line.includes(name));
+      check('5.4.1: no self-test row for ' + name, rows.length === 0, rows.join(' | '));
+      check('5.4.1: no guard line naming ' + name, guards.length === 0, guards.join(' | '));
+      check('5.4.1: an advisory line mentions ' + name + ' instead', advice.length > 0, advice.length > 0 ? '' : 'no such line');
+    }
+
+    const guards = bullet.match(/Both guard lines read `([^`]+)`/i);
+    if (guards) {
+      const want = guards[1];
+      const scanner = lines.find((line) => line.startsWith('scanner guard -> '));
+      const dissect = lines.find((line) => line.startsWith('dissect guard -> '));
+      check('5.4.1: the scanner guard reads ' + want, Boolean(scanner) && scanner.endsWith('-> ' + want), scanner || 'no scanner guard line');
+      check('5.4.1: the dissect guard reads ' + want, Boolean(dissect) && dissect.endsWith('-> ' + want), dissect || 'no dissect guard line');
+    }
+
+    const counted = bullet.match(/(\w+) `present` rows/i);
+    if (counted && NUMBERS[counted[1].toLowerCase()]) {
+      const want = NUMBERS[counted[1].toLowerCase()];
+      const got = lines.filter((line) => /^\s+\S+\s+present$/.test(line)).length;
+      check('5.4.1: ' + want + ' present rows', got === want, got === want ? '' : 'the log has ' + got);
+    }
+
+    // Every backticked literal that looks like a capture line has to be in the log. Values the
+    // prose only mentions as the old reading ('instead of `true / true`') carry no '=' and are
+    // skipped, since nothing in this log should contain them.
+    for (const literal of [...bullet.matchAll(/`([^`]+)`/g)].map((m) => m[1])) {
+      if (!literal.includes('=')) continue;
+      const found = lines.some((line) => line.includes(literal));
+      check('5.4.1: the log has ' + literal, found, found ? '' : 'not in the log');
+    }
+  }
 }
 
 function sha256(file) {
@@ -143,12 +211,13 @@ function samePath(a, b) {
 }
 
 function main(argv) {
-  const args = { capture: null, run: null, sectionsOnly: false, doc: DOC, hashes: HASHES };
+  const args = { capture: null, run: null, sectionsOnly: false, claims: false, doc: DOC, hashes: HASHES };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--capture') args.capture = argv[++i];
     else if (arg === '--run') args.run = argv[++i];
     else if (arg === '--sections-only') args.sectionsOnly = true;
+    else if (arg === '--claims') args.claims = true;
     else if (arg === '--doc') args.doc = argv[++i];
     else if (arg === '--hashes') args.hashes = argv[++i];
     else if (arg === '--help' || arg === '-h') {
@@ -173,13 +242,14 @@ function main(argv) {
   const name = path.basename(capturePath);
 
   // --- sections the doc requires ------------------------------------------
-  let markers = [];
+  let docText = '';
   try {
-    markers = sectionMarkers(args.doc);
+    docText = fs.readFileSync(args.doc, 'utf8');
   } catch (err) {
     console.error('cannot read ' + args.doc + ': ' + err.message);
     return 2;
   }
+  const markers = sectionMarkers(docText);
   check('PREFLIGHT_VERIFY.md 5.4 and 5.5 quote the capture sections', markers.length > 0, markers.length + ' sections');
 
   const lines = fs.readFileSync(capturePath, 'utf8').split(/\r?\n/).map((l) => l.replace(/\s+$/, ''));
@@ -188,6 +258,9 @@ function main(argv) {
 
   const lastLine = lines.filter((line) => line.trim()).pop() || '';
   check('the capture ends with done', lastLine === 'done', lastLine === 'done' ? '' : 'last line: ' + lastLine);
+
+  // --- what 5.4.1 says this log shows ---------------------------------------
+  if (args.claims) checkClaims(lines, claimBullets(docText));
 
   // --- the hashes it claims ------------------------------------------------
   const expected = readHashes(args.hashes);

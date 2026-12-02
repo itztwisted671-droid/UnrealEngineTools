@@ -99,6 +99,41 @@ try {
 
   const sectionsOnly = spawnSync(process.execPath, [VERIFIER, '--capture', path.join(REPO, 'logs', '7.7.0.10621-2026-12-02.log'), '--sections-only'], { encoding: 'utf8' });
   check('--sections-only still passes the archived log', sectionsOnly.status === 0, 'exit=' + sectionsOnly.status);
+
+  // --- 5.4.1's claims, held to the committed log ----------------------------
+  const docText = fs.readFileSync(path.join(REPO, 'PREFLIGHT_VERIFY.md'), 'utf8');
+
+  function claims(docPath) {
+    const result = spawnSync(process.execPath, [VERIFIER, '--capture', LOG, '--sections-only', '--claims', '--doc', docPath], { encoding: 'utf8' });
+    return { code: result.status, out: (result.stdout || '') + (result.stderr || '') };
+  }
+
+  // A copy of the doc with one claim rewritten, to prove the check reads the prose.
+  function rewritten(name, from, to) {
+    const dir = path.join(sandbox, name);
+    fs.mkdirSync(dir, { recursive: true });
+    if (!docText.includes(from)) throw new Error('PREFLIGHT_VERIFY.md no longer says: ' + from);
+    const file = path.join(dir, 'PREFLIGHT_VERIFY.md');
+    fs.writeFileSync(file, docText.replace(from, to), 'utf8');
+    return file;
+  }
+
+  const agreement = claims(path.join(REPO, 'PREFLIGHT_VERIFY.md'));
+  check('5.4.1: the committed doc and log agree', agreement.code === 0, 'exit=' + agreement.code + '\n' + agreement.out);
+  check('5.4.1: both guards are checked against the log', /ok {3}5\.4\.1: the scanner guard reads true \/ nil/.test(agreement.out), agreement.out);
+
+  // 5.4 mentions `dialogs total=0` in a reading note too, so the anchor is the 5.4.1 sentence.
+  const wrongDialogs = claims(rewritten('wrong-dialogs', '`dialogs total=0`. The zero in the block above', '`dialogs total=1`. The zero in the block above'));
+  check('5.4.1: a rewritten dialogs claim fails', wrongDialogs.code === 1, 'exit=' + wrongDialogs.code);
+  check('5.4.1: it names the claim that lost', /FAIL 5\.4\.1: the log has dialogs total=1/.test(wrongDialogs.out), wrongDialogs.out);
+
+  const wrongGuards = claims(rewritten('wrong-guards', 'Both guard lines read `true / nil`', 'Both guard lines read `true / true`'));
+  check('5.4.1: a rewritten guard reading fails', wrongGuards.code === 1, 'exit=' + wrongGuards.code);
+  check('5.4.1: it says what the guard really reads', /FAIL 5\.4\.1: the scanner guard reads true \/ true: scanner guard -> true \/ nil/.test(wrongGuards.out), wrongGuards.out);
+
+  const wrongCount = claims(rewritten('wrong-count', 'three `present` rows', 'four `present` rows'));
+  check('5.4.1: a rewritten row count fails', wrongCount.code === 1, 'exit=' + wrongCount.code);
+  check('5.4.1: it counts what the log has', /FAIL 5\.4\.1: 4 present rows: the log has 3/.test(wrongCount.out), wrongCount.out);
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }

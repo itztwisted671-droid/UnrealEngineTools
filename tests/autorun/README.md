@@ -180,7 +180,15 @@ and carries the same hashes, which is what ties the log to the driver and script
 it: `scan-mcc.ps1` now writes a `script hashes` line for that purpose. A capture with no run
 record, or one made before that line existed, fails the provenance checks; `--sections-only`
 judges the sections and the hash file alone and says so in its output. Exit 0 when it passes, 1
-when it does not, 2 on bad usage. `tests/run.sh` runs it on the committed 7.7 log with
+when it does not, 2 on bad usage.
+
+`--claims` holds the bullets under 5.4.1 to the log they describe: every backticked capture line
+must appear in it, both guard readings must match the guard lines, the number in "three `present`
+rows" must match the rows, and a name the prose says has no row and no guard line must have neither
+— the advisory note that mentions it is not a row. Rewrite a claim or the log and the check fails,
+so the doc cannot drift from the capture it quotes.
+
+`tests/run.sh` runs it on the committed 7.7 log with
 `--sections-only`, so the parser and the hash file cannot rot unnoticed, and then runs
 `tests/verify-capture.test.js`, which writes a run record beside that same log in a temp directory
 and covers the strict path: a truthful record passes, while an altered hash, a dropped entry, a
