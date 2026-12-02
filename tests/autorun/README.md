@@ -111,8 +111,9 @@ If a run is killed between installing that copy and putting the file back, the r
 present says so and names the way back: `-Recover` copies the newest backup in `-OutDir` over Cheat
 Engine's autorun file without starting anything or needing the game, and exits 0 — saying
 `already in place` when the file already matches and `nothing to recover` when the folder holds no
-backup — or 7 when the copy fails and the file is left changed. It writes no `run.txt`, so the
-record of the run that failed survives it.
+backup — or 7 when the copy fails and the file is left changed. Without a Cheat Engine to locate the
+autorun folder it exits 4, but prints the newest backup it found, so the file can still be put back
+by hand. It writes no `run.txt`, so the record of the run that failed survives it.
 
 It refuses to attach unless three things hold **for the process being opened**: the command line has
 `-no-eac`; its module list was actually read and shows no `EasyAntiCheat` module; and no

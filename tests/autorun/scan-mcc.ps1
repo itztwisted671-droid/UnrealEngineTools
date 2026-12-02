@@ -299,6 +299,12 @@ if ($Recover) {
   Write-Host "== recover: put back an autorun file an interrupted run left displaced"
   if (-not $ce) {
     Write-Host "Cheat Engine not found, so its autorun folder is unknown: install it, or pass -CheatEngine <path to cheatengine-x86_64.exe>."
+    # The copy cannot be put back from here, but the backup is still the only copy of that file:
+    # name it, so the file can be restored by hand instead of hunted for.
+    $stranded = Get-LatestAutorunBackup -Dir $OutDir
+    if ($stranded) {
+      Write-Host "Newest backup there: $stranded (put it back over zz_run_on_game.lua by hand if the autorun folder still holds this tool's file)."
+    }
     exit 4
   }
   $backup = Get-LatestAutorunBackup -Dir $OutDir

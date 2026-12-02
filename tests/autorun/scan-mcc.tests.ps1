@@ -489,6 +489,12 @@ try {
   New-Item -ItemType Directory -Force -Path $empty15 | Out-Null
   $r15d = Invoke-Runner -Arguments @('-Recover', '-CheatEngine', $ce15.Exe, '-OutDir', $empty15)
   Check 'recover: no backup is nothing to recover, not a failure' (($r15d.Code -eq 0) -and ($r15d.Output -match 'nothing to recover')) $r15d.Output
+
+  # With no Cheat Engine the copy cannot be put back here, but the backup is still nameable: a person
+  # has to be able to find it by hand.
+  $r15e = Invoke-Runner -Arguments @('-Recover', '-CheatEngine', (Join-Path $sandbox 'nowhere\cheatengine-x86_64.exe'), '-OutDir', $out15)
+  Check 'recover: no Cheat Engine exits 4' ($r15e.Code -eq 4) "exit=$($r15e.Code)"
+  Check 'recover: no Cheat Engine still names the backup' ($r15e.Output -match 'autorun-backup-20260101-000000\.lua') $r15e.Output
 } finally {
   Stop-Tracked
   Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue
