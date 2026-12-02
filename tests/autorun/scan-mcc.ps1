@@ -15,12 +15,14 @@
     ... -ConfigureOnly   write the configured copies, do not launch Cheat Engine
     ... -Target foo.exe -CheatEngine 'C:\path\to\cheatengine-x86_64.exe'
     ... -Wait 180        wait for the game instead of exiting 2 straight away
+    ... -Timeout 120     cap the wait for the capture (default 600 seconds)
 #>
 param(
   [string]$Target = 'MCC-Win64-Shipping.exe',
   [string]$CheatEngine,
   [string]$OutDir,
   [int]$Wait = 0,
+  [int]$Timeout = 600,
   [switch]$DryRun,
   [switch]$ConfigureOnly,
   [switch]$Force
@@ -28,6 +30,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 if ($Wait -lt 0) { $Wait = 0 }
+if ($Timeout -lt 1) { $Timeout = 1 }
 
 # --- paths, all derived at runtime -------------------------------------------
 $here = $PSScriptRoot
@@ -433,7 +436,8 @@ if (Test-Path $attach)  { Remove-Item $attach -Force }
 
 $ceProc = Start-Process -FilePath $ce -PassThru
 $ceId = $ceProc.Id
-$deadline = (Get-Date).AddSeconds(600)
+$deadline = (Get-Date).AddSeconds($Timeout)
+Write-Host "waiting up to $Timeout s for the capture to say done"
 $finished = $false
 while ((Get-Date) -lt $deadline) {
   Start-Sleep -Seconds 2

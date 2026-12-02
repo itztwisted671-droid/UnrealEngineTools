@@ -114,7 +114,8 @@ pid when that process exists. A pass in that state is not proof that anti-cheat 
 entry you launched. Flags: `-DryRun` prints the configured lines and writes nothing,
 `-ConfigureOnly` writes them without launching Cheat Engine, `-Force` overrides the refusals,
 `-Wait <seconds>` polls for the target instead of exiting 2 at once (default 0, so a run still fails
-fast unless asked otherwise; dry runs and configure-only runs never wait).
+fast unless asked otherwise; dry runs and configure-only runs never wait), `-Timeout <seconds>` caps
+the wait for the capture (default 600; the run then stops Cheat Engine and exits 6).
 Exit codes: 2 game missing or scripts missing, 3 not verifiably anti-cheat-free, 4 no Cheat Engine
 or no `autorun` folder, 5 `autorun` copy already present, 6 the run ended without `done`, 7 the
 `autorun` folder could not be put back the way it was found. Exit 7 wins over the capture result:
@@ -129,7 +130,8 @@ line carries `-no-eac` or not) and a `.cmd` stub stands in for `cheatengine-x86_
 attach log and capture the way the Lua files would. The runner's `-OutDir` is inside a sandbox under
 `%TEMP%`, so nothing outside it is written. The cases cover the wait (found and timed out), a refusal
 without `-no-eac`, the false-allow warning, the capture name built from both builds, `run.txt`, the
-kill scope (its own Cheat Engine stopped, another one left alone), and autorun restore and removal,
+kill scope (its own Cheat Engine stopped, another one left alone), the `-Timeout` expiry that exits
+6 when no capture ever arrives, and autorun restore and removal,
 including both failed-restore branches — the backup deleted mid-run, and the backup intact while the
 copy back throws because another process holds the file open. Both assert the `AUTORUN FILE LEFT
 CHANGED` banner and exit 7 even though the capture finished.

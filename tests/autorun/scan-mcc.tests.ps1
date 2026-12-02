@@ -80,6 +80,9 @@ $log = (Select-String -LiteralPath $cfg -Pattern "local LOG\s+=\s+'([^']+)'").Ma
 $attach = Join-Path $OutDir 'run-attach.txt'
 if ($Mode -eq 'attachfailed') {
   Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=nil','openProcess ok=False opened=False') -Encoding ASCII
+} elseif ($Mode -eq 'nothing') {
+  # Attaches fine but never writes a capture: the runner has to time out.
+  Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=4242','openProcess ok=True opened=True','opened process id=4242') -Encoding ASCII
 } else {
   # Delete the runner's autorun backup before the run can finish, so the restore that
   # follows has nothing to put back. Done first: no race with the runner's kill.
@@ -273,6 +276,23 @@ try {
   Check 'copy failure: run.txt records exit 7' ((Get-RecordValue -Path (Join-Path $out6 'run.txt') -Key 'exit code') -eq '7') (Get-RecordValue -Path (Join-Path $out6 'run.txt') -Key 'exit code')
   Check 'copy failure: the sentinel was not put back' ((Get-Content -LiteralPath $ce6.Autorun -Raw).TrimEnd() -ne $sentinel) ''
   Stop-Process -Id $heldId -Force -ErrorAction SilentlyContinue
+
+  # --- 7. capture never arrives: -Timeout bounds the wait --------------------
+  $out7 = Join-Path $sandbox 'out7'
+  $ce7 = New-StubCheatEngine -Name 'ce7' -Mode 'nothing' -OutDir $out7
+  $slowId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 3
+  $watch7 = [Diagnostics.Stopwatch]::StartNew()
+  $r7 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce7.Exe, '-OutDir', $out7, '-Timeout', '5')
+  $watch7.Stop()
+  Check 'timeout: exit 6' ($r7.Code -eq 6) "exit=$($r7.Code)"
+  Check 'timeout: says how long it would wait' ($r7.Output -match 'waiting up to 5 s') ''
+  Check 'timeout: -Timeout bounds the wait, not 600 s' (($watch7.Elapsed.TotalSeconds -ge 5) -and ($watch7.Elapsed.TotalSeconds -lt 30)) ("{0:N1}s" -f $watch7.Elapsed.TotalSeconds)
+  Check 'timeout: capture unfinished' ($r7.Output -match 'capture finished=False') ''
+  Check 'timeout: run.txt records exit 6' ((Get-RecordValue -Path (Join-Path $out7 'run.txt') -Key 'exit code') -eq '6') (Get-RecordValue -Path (Join-Path $out7 'run.txt') -Key 'exit code')
+  Check 'timeout: no capture written' (-not (Get-ChildItem -LiteralPath $out7 -Filter 'run-capture-*.txt' -ErrorAction SilentlyContinue)) ''
+  Check 'timeout: the copy this run installed is removed' (-not (Test-Path -LiteralPath $ce7.Autorun)) ''
+  Stop-Process -Id $slowId -Force -ErrorAction SilentlyContinue
 }
 finally {
   Stop-Tracked
