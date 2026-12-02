@@ -189,17 +189,37 @@ function checkMeasuredCitations(text) {
   const unbacked = CLAIM_SECTIONS.filter(([, prefix]) => sectionLines(text, prefix).some((line) => line.startsWith(UNBACKED))).map(([label]) => label);
   const offenders = [];
   let inFence = false;
+  let paragraph = null;
+  // Prose wraps wherever the window is narrow, so a claim is judged as the paragraph it is: "measured
+  // on 7.5" ending a line and "in 5.5" starting the next is still one sentence. Headings and bullets
+  // stand alone, and a fenced capture is not prose at all. The line the check names is the paragraph's
+  // first, which is where a reader looking for the sentence would start.
+  const flush = () => {
+    if (!paragraph) return;
+    const prose = paragraph.parts.join(' ');
+    if (MEASURED.test(prose)) {
+      for (const hit of prose.matchAll(CITATION)) {
+        const label = hit[1] || hit[2];
+        if (unbacked.includes(label)) offenders.push('line ' + paragraph.line + ' calls ' + label + ' measured, but that block is ' + UNBACKED);
+      }
+    }
+    paragraph = null;
+  };
   text.split(/\r?\n/).forEach((line, index) => {
-    if (/^```/.test(line.trim())) {
+    const trimmed = line.trim();
+    if (/^```/.test(trimmed)) {
+      flush();
       inFence = !inFence;
       return;
     }
-    if (inFence || !MEASURED.test(line)) return;
-    for (const hit of line.matchAll(CITATION)) {
-      const label = hit[1] || hit[2];
-      if (unbacked.includes(label)) offenders.push('line ' + (index + 1) + ' calls ' + label + ' measured, but that block is ' + UNBACKED);
+    if (inFence || trimmed === '' || /^#{1,6}\s/.test(trimmed) || /^([-*+]|\d+[.)])\s/.test(trimmed)) {
+      flush();
+      return;
     }
+    if (!paragraph) paragraph = { line: index + 1, parts: [] };
+    paragraph.parts.push(trimmed);
   });
+  flush();
   const detail = offenders.slice(0, 5).join(' | ') + (offenders.length > 5 ? ' (and ' + (offenders.length - 5) + ' more)' : '');
   check('no prose calls an unbacked section measured', offenders.length === 0, detail);
 }

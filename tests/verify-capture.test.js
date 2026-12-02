@@ -177,6 +177,13 @@ try {
   check('the bare reference is the only check it breaks', (bareCitation.out.match(/^FAIL /gm) || []).length === 1, (bareCitation.out.match(/^FAIL .*/gm) || []).join(' | '));
   check('it names the line and 5.5', /FAIL no prose calls an unbacked section measured: line \d+ calls 5\.5 measured/.test(bareCitation.out), bareCitation.out);
 
+  // Prose wraps at the window edge, so the claim is judged over the paragraph: "measured on 7.5"
+  // ending a line and "in 5.5" starting the next is one sentence, not two harmless ones.
+  const wrappedCitation = claims(rewritten('measured-wrapped', '5.5 is that run on 7.5 as transcribed, where the same list reports every API missing.', 'the same list was measured on 7.5\nin 5.5, where it reports every API missing.'));
+  check('a citation wrapped across a line break fails', wrappedCitation.code === 1, 'exit=' + wrappedCitation.code);
+  check('the wrapped citation is the only check it breaks', (wrappedCitation.out.match(/^FAIL /gm) || []).length === 1, (wrappedCitation.out.match(/^FAIL .*/gm) || []).join(' | '));
+  check('it names the paragraph and 5.5', /FAIL no prose calls an unbacked section measured: line \d+ calls 5\.5 measured/.test(wrappedCitation.out), wrappedCitation.out);
+
   // The same log under another name is not the file 5.4.1 quotes, even though every line matches.
   const renamed = path.join(sandbox, 'renamed-capture.txt');
   fs.copyFileSync(LOG, renamed);
