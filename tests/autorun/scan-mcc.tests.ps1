@@ -81,6 +81,11 @@ $attach = Join-Path $OutDir 'run-attach.txt'
 if ($Mode -eq 'attachfailed') {
   Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=nil','openProcess ok=False opened=False') -Encoding ASCII
 } else {
+  # Delete the runner's autorun backup before the run can finish, so the restore that
+  # follows has nothing to put back. Done first: no race with the runner's kill.
+  if ($Mode -eq 'deletebackup') {
+    Get-ChildItem -LiteralPath $OutDir -Filter 'autorun-backup-*.lua' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+  }
   Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=4242','openProcess ok=True opened=True','opened process id=4242') -Encoding ASCII
   Set-Content -LiteralPath $log -Value @('ce=STUB','done') -Encoding ASCII
 }
@@ -204,6 +209,21 @@ try {
   Check 'autorun: the copy this run installed is removed' (-not (Test-Path -LiteralPath $ce4.Autorun)) ''
   Check 'autorun: no backup made when there was nothing to displace' (-not (Get-ChildItem -LiteralPath $out4 -Filter 'autorun-backup-*.lua' -ErrorAction SilentlyContinue)) ''
   Stop-Process -Id $aiId -Force -ErrorAction SilentlyContinue
+
+  # --- 5. failed restore: a lost autorun file outranks a finished capture -----
+  $out5 = Join-Path $sandbox 'out5'
+  $ce5 = New-StubCheatEngine -Name 'ce5' -Mode 'deletebackup' -OutDir $out5
+  Set-Content -LiteralPath $ce5.Autorun -Value $sentinel -Encoding ASCII
+  $lostId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 3
+  $r5 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce5.Exe, '-OutDir', $out5, '-Force')
+  Check 'failed restore: exit 7' ($r5.Code -eq 7) "exit=$($r5.Code)"
+  Check 'failed restore: capture did finish, so this is not an ordinary failure' ($r5.Output -match 'capture finished=True') ''
+  Check 'failed restore: banner printed' ($r5.Output -match 'AUTORUN FILE LEFT CHANGED') ''
+  Check 'failed restore: says the backup is gone' ($r5.Output -match 'NOT RESTORED') ''
+  Check 'failed restore: run.txt records exit 7' ((Get-RecordValue -Path (Join-Path $out5 'run.txt') -Key 'exit code') -eq '7') (Get-RecordValue -Path (Join-Path $out5 'run.txt') -Key 'exit code')
+  Check 'failed restore: the displaced contents really are gone' ((Get-Content -LiteralPath $ce5.Autorun -Raw).TrimEnd() -ne $sentinel) ''
+  Stop-Process -Id $lostId -Force -ErrorAction SilentlyContinue
 }
 finally {
   Stop-Tracked

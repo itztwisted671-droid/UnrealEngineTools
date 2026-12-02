@@ -129,7 +129,9 @@ line carries `-no-eac` or not) and a `.cmd` stub stands in for `cheatengine-x86_
 attach log and capture the way the Lua files would. The runner's `-OutDir` is inside a sandbox under
 `%TEMP%`, so nothing outside it is written. The cases cover the wait (found and timed out), a refusal
 without `-no-eac`, the false-allow warning, the capture name built from both builds, `run.txt`, the
-kill scope (its own Cheat Engine stopped, another one left alone), and autorun restore and removal.
+kill scope (its own Cheat Engine stopped, another one left alone), and autorun restore and removal,
+including the failed restore where the backup is gone: that case asserts the `AUTORUN FILE LEFT
+CHANGED` banner and exit 7 even though the capture finished.
 
 Run it alone with
 `powershell -NoProfile -ExecutionPolicy Bypass -File tests/autorun/scan-mcc.tests.ps1`; add `-Keep`
