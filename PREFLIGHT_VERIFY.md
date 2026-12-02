@@ -193,3 +193,23 @@ Reading it:
 - `DoNotAutoExpand` stays `unknown` in this log, for the reason 5.3 gives: the element accepted the invented property name as readily as the real one, so the control is `NOT CONFIRMED` and neither write proves anything. Its name is in the 7.7 binary, but `celua.txt` does not document it. That is exactly why it is no longer listed as a requirement and appears only as the self-test's advisory line.
 - Both guards are quiet (`true` for the scanner list, `true` for the dissect list) and no load-time dialog fired — the dialog recorder saw no call at all.
 - This is the only measured build that has the APIs. At the time of the run it reported three `present` and `DoNotAutoExpand unknown`, because the property write cannot separate a real member from an invented one; the list now names only the three APIs that can be confirmed.
+
+### What 7.7 prints now
+
+With `DoNotAutoExpand` out of the list the fourth row is gone, the dissect guard line reads `ok`, and the self-test closes with the advisory. The block below is the self-test's output for those values, generated under the Lua VM harness: the three statuses are the ones the 7.7 run above recorded, and the version line is copied from that run. It is shown as it appears in the Lua Engine, without the `[print]` prefix the 5.4 capture added, and it has not been re-run in a Cheat Engine session since the list change.
+
+```
+UE API pre-flight self-test
+Cheat Engine: 7.7.0.10621
+
+  enumSectionsOfModule             present
+  registerStructureDissectOverride2 present
+  getElementByOffsetExact          present
+  control: unknown names raise     NOT CONFIRMED
+
+  UEInfoScanner guard: ok
+  UEInfoStructureDissect guard: ok
+  note: the control failed, so the member rows rest on nil answers rather than the object refusing unknown names
+  note: DoNotAutoExpand is set best-effort by UEInfoStructureDissect.LUA and is not checked: it is a property, and a build that accepts any property name cannot confirm it
+```
+
