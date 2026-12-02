@@ -117,10 +117,11 @@ dofile(dir..'UEAPIPreflightSelfTest.LUA')
 - One row per API reading `present`, `MISSING` or `unknown`, then `control: unknown names raise  ok`, then both guard lines. `unknown` means the probe could not answer — no structure, or an error that does not name the member — and it never blocks a script; only `MISSING` does. Every API present with both guards `ok` means the pre-flight is a no-op here: the scripts should load with no dialog.
 - Without `UEInfoScanner.LUA` loaded it prints `UEAPIPreflightNeeds is not loaded` with the `dofile` line and stops, rather than reporting rows it cannot know.
 - Rerun after any `nil`-ing experiment. The self-test probes live on every run, unlike `CheckUEAPIPreflight`, whose verdict is cached per load of `UEInfoScanner.LUA`.
+- On the portable 7.5.0.7721 build this was measured on, the rows read three `MISSING` and `DoNotAutoExpand unknown`, with `control: unknown names raise  NOT CONFIRMED`. That is 7.5 doing what section 4 describes, not a failure of the run.
 
 ### 5.2 Detached control: the same verdicts before and after attaching
 
-1. Start Cheat Engine with nothing attached and run the two lines from step 1: no dialog, and `true` for both lists. The probe describes the build, not the process.
+1. Start Cheat Engine with nothing attached and run the two lines from step 1: no dialog, and `true` for both lists. The probe describes the build, not the process. (On 7.5 both print `false` with the missing list instead; that is section 4's expected output, not a fault.)
 2. Control for the other order: attach first (`File → Open Process → <the game you are testing with>`), then run the same two lines. Still `true`, still no dialog, so no verdict depends on a process being open.
 3. Load the table while attached and let its script run: no dialog, and the self-test you run afterwards reports the same rows as 5.1.
 4. Switch to another process, or detach and attach again: no dialog appears and the verdicts do not change, because `CheckUEAPIPreflight` caches per load of `UEInfoScanner.LUA` rather than per process.
