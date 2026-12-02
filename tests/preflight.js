@@ -375,6 +375,49 @@ __report_string = tostring(__created)
   }
 }
 
+// the cache lives in the block, so reloading it re-probes: niling an API between
+// two loads of the same source must show up in the second load and not the first
+{
+  const code =
+    preamble +
+    `
+__created = 0
+function registerStructureDissectOverride2() end
+function enumSectionsOfModule() return {} end
+function createStructure(name)
+  __created = __created + 1
+  local s = { getElementByOffsetExact = function() return 0 end, destroy = function() end }
+  s.addElement = function() return setmetatable({ DoNotAutoExpand = true }, { __newindex = function() error('nope') end }) end
+  return s
+end
+local __source = [==[${preflight}]==]
+local first = assert(load(__source, '=preflight'))
+first()
+__load1 = __created
+CheckUEAPIStatus('enumSectionsOfModule')
+CheckUEAPIPreflight(UEAPIPreflightNeeds.dissect)
+CheckUEAPIPreflight(UEAPIPreflightNeeds.scanner)
+__calls = __created
+enumSectionsOfModule = nil
+local second = assert(load(__source, '=preflight'))
+second()
+__load2 = __created
+__state = CheckUEAPIStatus('enumSectionsOfModule')
+__reloadCall = __created
+__report_string = table.concat({__load1, __calls, __load2, __reloadCall, __state, #__dialogs}, ' ')
+`;
+  const r = runLua(code);
+  const want = "1 1 2 2 missing 1";
+  const got = r.ok ? String(r.out || "").trim() : "(lua error " + r.err + ")";
+  if (got !== want) {
+    failures++;
+    console.log("SCENARIO reload re-probes, calls do not: FAIL");
+    console.log(`   probes/loads/status/dialogs: ${got}, want ${want}`);
+  } else {
+    console.log("SCENARIO reload re-probes, calls do not: ok (1 probe for 3 calls, 2 after reload)");
+  }
+}
+
 // a needs entry with no probe row is an error, not an unknown row
 {
   const code =
