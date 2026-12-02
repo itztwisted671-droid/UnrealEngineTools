@@ -104,7 +104,7 @@ dofile(dir..'UEInfoScanner.LUA')
 
 Both negative runs also work unmodified on public Cheat Engine 7.5, which lacks all five APIs. There the dissect guard names the two absences it can prove — `registerStructureDissectOverride2, getElementByOffsetExact` — because 7.5's elements accept any property name, so `DoNotAutoExpand` reads `unknown` rather than `missing` (see 5.3).
 
-The same two runs were repeated on 7.7.0.10621, which does ship the APIs: nil-ing each one still produces the dialog and the console line above, so the negative paths are measured on a build that otherwise passes, not only on one that lacks everything.
+Both negative runs above are measured on 7.5 only. They have not been repeated on 7.7.0.10621: the evidence for that build is the status and guard log in 5.4, which shows a passing run, not the dialog path.
 
 ## 5. Real-session checklist
 
