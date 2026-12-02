@@ -46,7 +46,8 @@ function usage() {
   console.log('       --capture       the run-capture-*.txt to judge');
   console.log('       --run           the run.txt it belongs to (default: run.txt beside the capture)');
   console.log('       --sections-only judge the sections and the hash file, not the capture\'s provenance');
-  console.log('       --claims        hold the bullets under 5.4, 5.4.1 and 5.5 to the captures they quote');
+  console.log('       --claims        hold the bullets under 5.4, 5.4.1 and 5.5 to the captures they quote, and');
+  console.log('                       fail a claim rule that no bullet uses');
   console.log('       --doc, --hashes override PREFLIGHT_VERIFY.md and script-hashes.txt');
 }
 
