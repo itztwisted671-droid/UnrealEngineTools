@@ -122,7 +122,7 @@ dofile(dir..'UEAPIPreflightSelfTest.LUA')
 - Without `UEInfoScanner.LUA` loaded it prints `UEAPIPreflightNeeds is not loaded` with the `dofile` line and stops, rather than reporting rows it cannot know. (Checked under the Lua VM harness; not yet run in a real session.)
 - Rerun after any `nil`-ing experiment. The self-test probes live on every run, unlike `CheckUEAPIPreflight`, whose verdict is cached per load of `UEInfoScanner.LUA`.
 - On the portable 7.5.0.7721 build this was measured on, the rows read three `MISSING` and `DoNotAutoExpand unknown`, with `control: unknown names raise  NOT CONFIRMED`. That is 7.5 doing what section 4 describes, not a failure of the run. (Measured before `DoNotAutoExpand` was dropped from the list, so that run printed a fourth row for it; the current self-test prints an advisory line instead.)
-- On 7.7.0.10621 the rows read `present` for `enumSectionsOfModule`, `registerStructureDissectOverride2` and `getElementByOffsetExact`, `DoNotAutoExpand unknown`, with the same `control: unknown names raise  NOT CONFIRMED`; both guard lines read `ok` (`UEInfoStructureDissect guard: ok, unknown DoNotAutoExpand`) and no dialog appeared at load. That run also predates the list change; with the current list it reports three `present` rows and `ok` for both guards, plus the advisory line. The whole log is in 5.4.
+- On 7.7.0.10621 the rows read `present` for `enumSectionsOfModule`, `registerStructureDissectOverride2` and `getElementByOffsetExact`, `DoNotAutoExpand unknown`, with the same `control: unknown names raise  NOT CONFIRMED`; both guard lines read `ok` (`UEInfoStructureDissect guard: ok, unknown DoNotAutoExpand`) and no dialog appeared at load. That run also predates the list change: the list has since dropped `DoNotAutoExpand`, so the rows and guard line it printed are no longer what the scripts ask for. The whole log is in 5.4.
 
 ### 5.2 Detached control: the same verdicts before and after attaching
 
@@ -146,7 +146,7 @@ Record the `Help → About` version, the failing line and which half failed: tha
 
 ### 5.4 Measured: Cheat Engine 7.7.0.10621
 
-Run through CE's `autorun` folder, with `print`, `messageDialog` and the log captured to a file: the run directory was a copy of the installed x86_64 build, and both script files came from this branch. The log was taken before `DoNotAutoExpand` was dropped from the list, so it shows a fourth row and a guard line naming it; with the current list the same build prints three `present` rows, `ok` for both guards, and the advisory line.
+Run through CE's `autorun` folder, with `print`, `messageDialog` and the log captured to a file: the run directory was a copy of the installed x86_64 build, and both script files came from this branch. The log was taken before `DoNotAutoExpand` was dropped from the list, so it shows a fourth row and a guard line naming it; the list has changed since, and this remains the last capture on this build.
 
 ```
 ce=7.7
