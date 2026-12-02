@@ -107,3 +107,4 @@ verdict('UEInfoStructureDissect guard', needs.dissect)
 if not control then
   print('  note: the control failed, so the member rows rest on nil answers rather than the object refusing unknown names')
 end
+print('  note: DoNotAutoExpand is set best-effort by UEInfoStructureDissect.LUA and is not checked: it is a property, and a build that accepts any property name cannot confirm it')
