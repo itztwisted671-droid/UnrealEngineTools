@@ -43,14 +43,14 @@ The two structure-member checks can only work if CE errors on an unknown member/
 ```lua
 local s=createStructure('probe')
 print(pcall(function() return s.getElementByOffsetExact end))              -- true   function: 0x...
-print(pcall(function() return s.getElementByOffsetNoSuchThing end))       -- false  ...error...
+print(pcall(function() return s.getElementByOffsetNoSuchThing end))       -- control holds: false  ...error...
 local e=s.addElement()
 print(pcall(function() e.DoNotAutoExpand=true end))                       -- true
-print(pcall(function() e.DoNotAutoExpandNoSuchThing=true end))            -- false  ...error...
+print(pcall(function() e.DoNotAutoExpandNoSuchThing=true end))            -- control holds: false  ...error...
 s.destroy()
 ```
 
-If either `NoSuchThing` line returns `true`, the member probes cannot detect absence and the guard is blind for that API.
+If either `NoSuchThing` line returns `true`, the member probes cannot detect absence and the guard is blind for that API. That is the state of every build measured so far: on 7.5 an unknown member read returned `nil` instead of raising, and on both 7.5 and 7.7 an unknown property write was accepted, so the write line prints `true`. The `control holds:` comments describe the result a build would need to produce for the property check to mean anything; they are not observations.
 
 ## 3. Negative: scanner guard
 
@@ -102,7 +102,7 @@ registerStructureDissectOverride2=savedRegister
 dofile(dir..'UEInfoScanner.LUA')
 ```
 
-Both negative runs also work unmodified on public Cheat Engine 7.5, which lacks all five APIs. There the dissect guard names the two absences it can prove — `registerStructureDissectOverride2, getElementByOffsetExact` — because 7.5's elements accept any property name, so `DoNotAutoExpand` reads `unknown` rather than `missing` (see 5.3).
+On public Cheat Engine 7.5, which lacks all five APIs, none of that nil-ing is needed to see a refusal: the load-time check fired its dialog naming the missing APIs, and both guards returned their missing lists. There the dissect guard names the two absences it can prove — `registerStructureDissectOverride2, getElementByOffsetExact` — because 7.5's elements accept any property name, so `DoNotAutoExpand` reads `unknown` rather than `missing` (see 5.3).
 
 Both negative runs above are measured on 7.5 only. They have not been repeated on 7.7.0.10621: the evidence for that build is the status and guard log in 5.4, which shows a passing run, not the dialog path.
 
@@ -119,18 +119,20 @@ dofile(dir..'UEAPIPreflightSelfTest.LUA')
 
 - Compare the `Cheat Engine:` line with `Help → About`. `unknown` means neither version function works on this build, which is worth noting on its own.
 - One row per API reading `present`, `MISSING` or `unknown`, then `control: unknown names raise  ok`, then both guard lines. `unknown` means the probe could not answer — no structure, or an error that does not name the member — and it never blocks a script; only `MISSING` does. Every row `present`, with both guards `ok`, means the pre-flight is a no-op here: the scripts load with no dialog. A row that stays `unknown` because the control cannot answer is also a no-op; 7.7.0.10621 is that case.
-- Without `UEInfoScanner.LUA` loaded it prints `UEAPIPreflightNeeds is not loaded` with the `dofile` line and stops, rather than reporting rows it cannot know.
+- Without `UEInfoScanner.LUA` loaded it prints `UEAPIPreflightNeeds is not loaded` with the `dofile` line and stops, rather than reporting rows it cannot know. (Checked under the Lua VM harness; not yet run in a real session.)
 - Rerun after any `nil`-ing experiment. The self-test probes live on every run, unlike `CheckUEAPIPreflight`, whose verdict is cached per load of `UEInfoScanner.LUA`.
 - On the portable 7.5.0.7721 build this was measured on, the rows read three `MISSING` and `DoNotAutoExpand unknown`, with `control: unknown names raise  NOT CONFIRMED`. That is 7.5 doing what section 4 describes, not a failure of the run.
 - On 7.7.0.10621 the rows read `present` for `enumSectionsOfModule`, `registerStructureDissectOverride2` and `getElementByOffsetExact`, `DoNotAutoExpand unknown`, with the same `control: unknown names raise  NOT CONFIRMED`; both guard lines read `ok` (`UEInfoStructureDissect guard: ok, unknown DoNotAutoExpand`) and no dialog appeared at load. The whole log is in 5.4.
 
 ### 5.2 Detached control: the same verdicts before and after attaching
 
+Step 1 is measured on 7.7.0.10621, run with nothing attached. Steps 2-5 have not been run yet: they say what the code should do, not what was observed.
+
 1. Start Cheat Engine with nothing attached and run the two lines from step 1: no dialog, and `true` for both lists. The probe describes the build, not the process. (On 7.5 both print `false` with the missing list instead; that is section 4's expected output, not a fault.)
-2. Control for the other order: attach first (`File → Open Process → <the game you are testing with>`), then run the same two lines. Still `true`, still no dialog, so no verdict depends on a process being open.
-3. Load the table while attached and let its script run: no dialog, and the self-test you run afterwards reports the same rows as 5.1.
-4. Switch to another process, or detach and attach again: no dialog appears and the verdicts do not change, because `CheckUEAPIPreflight` caches per load of `UEInfoScanner.LUA` rather than per process.
-5. Negative in the detached state: repeat step 3's `nil`-ing experiment with nothing attached. The dialog must still appear, which shows the load-time check is not gated on an open process.
+2. Control for the other order: attach first (`File → Open Process → <the game you are testing with>`), then run the same two lines. Expect `true` for both lists and no dialog: no verdict should depend on a process being open.
+3. Load the table while attached and let its script run. Expect no dialog, and a self-test run afterwards that reports the same rows as 5.1.
+4. Switch to another process, or detach and attach again. Expect no dialog and unchanged verdicts, because `CheckUEAPIPreflight` caches per load of `UEInfoScanner.LUA` rather than per process.
+5. Negative in the detached state: repeat section 3's `nil`-ing experiment with nothing attached. Expect the dialog to appear anyway, which would show the load-time check is not gated on an open process.
 
 ### 5.3 If the control line says NOT CONFIRMED
 
