@@ -9,6 +9,7 @@ const FILES = [
   "UEInfoScanner.LUA",
   "UEAPIPreflightSelfTest.LUA",
   "UEInfoStructureDissect.LUA",
+  "tests/autorun/preflight_driver.lua",
 ];
 
 function read(name) {
