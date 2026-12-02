@@ -45,7 +45,8 @@ if (-not $OutDir) { $OutDir = Join-Path ([System.IO.Path]::GetTempPath()) 'ue-pr
 $wrapOut = Join-Path $OutDir 'run_on_game.configured.lua'
 $drvOut  = Join-Path $OutDir 'preflight_driver.configured.lua'
 $attach  = Join-Path $OutDir 'run-attach.txt'
-$capture = Join-Path $OutDir 'run-capture.txt'
+# The capture is named after the Cheat Engine and game versions once both are
+# known (below), so a log names the builds that produced it.
 
 function Find-CheatEngine {
   param([string]$Explicit)
@@ -93,12 +94,90 @@ function Restore-AutorunCopy {
   return 'removed the copy this run installed'
 }
 
+function Get-FileVersionString {
+  param([string]$Path)
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+  try {
+    $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+    if ($vi.FileVersion) { return $vi.FileVersion }
+    if ($vi.ProductVersion) { return $vi.ProductVersion }
+  } catch { }
+  return $null
+}
+
+function Get-FileSha256 {
+  param([string]$Path)
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+  try { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() } catch { return $null }
+}
+
+# Keep a version usable in a file name. Prefer the leading dotted number: file
+# versions can carry a build suffix ('10.0.26100.10012 (WinBuild.160101.0800)').
+function ConvertTo-Tag {
+  param([string]$Value)
+  if (-not $Value) { return 'unknown' }
+  $m = [regex]::Match($Value, '^\d+(?:\.\d+)+')
+  if ($m.Success) { return $m.Value }
+  $tag = ($Value -replace '[^A-Za-z0-9._-]', '-').Trim('-')
+  while ($tag -match '--') { $tag = $tag -replace '--', '-' }
+  if (-not $tag) { return 'unknown' }
+  return $tag
+}
+
+# The run record: what was run, on which builds, and how it ended. Settled up
+# front so an early exit still leaves an auditable file behind.
+$record = [ordered]@{
+  'written'              = $null
+  'cheat engine'         = $null
+  'cheat engine version' = $null
+  'cheat engine sha256'  = $null
+  'target'               = $Target
+  'target pid'           = $null
+  'target started'       = $null
+  'target exe'           = $null
+  'target version'       = $null
+  'target sha256'        = $null
+  'target command line'  = $null
+  'module list readable' = $null
+  'EasyAntiCheat loaded' = $null
+  'capture'              = '(not written: the run stopped before configuring)'
+  'attach log'           = $attach
+  'exit code'            = $null
+}
+
+function Write-RunRecord {
+  param([int]$Code)
+  $record['written']   = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+  $record['exit code'] = $Code
+  $lines = @('preflight run record')
+  foreach ($k in $record.Keys) {
+    $v = $record[$k]
+    if ($null -eq $v -or "$v" -eq '') { $v = 'unknown' }
+    $lines += ('{0,-24}{1}' -f ($k + ':'), $v)
+  }
+  $path = Join-Path $OutDir 'run.txt'
+  try {
+    if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
+    [System.IO.File]::WriteAllText($path, (($lines -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "run record: $path"
+  } catch {
+    Write-Host "COULD NOT WRITE RUN RECORD: $($_.Exception.Message)"
+  }
+  return $Code
+}
+
 $ce = Find-CheatEngine -Explicit $CheatEngine
 $autorun = if ($ce) { Join-Path (Split-Path -Parent $ce) 'autorun\zz_run_on_game.lua' } else { $null }
 
+if ($ce) {
+  $record['cheat engine']         = $ce
+  $record['cheat engine version'] = Get-FileVersionString -Path $ce
+  $record['cheat engine sha256']  = Get-FileSha256 -Path $ce
+}
+$ceTag = ConvertTo-Tag -Value $record['cheat engine version']
+
 $repoLuaPath = $repo.Replace('\', '/') + '/'
 $attachLua   = $attach.Replace('\', '/')
-$captureLua  = $capture.Replace('\', '/')
 $drvLuaPath  = $drvOut.Replace('\', '/')
 
 Write-Host "repo:  $repo"
@@ -107,39 +186,79 @@ Write-Host "out:   $OutDir"
 # --- 1. the game -------------------------------------------------------------
 Write-Host "== 1. target"
 $name = $Target -replace '\.exe$', ''
+$gameTag = 'unknown-game'
 $game = Get-Process -Name $name -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $game) {
   Write-Host "NOT RUNNING: $Target"
   if (-not ($DryRun -or $ConfigureOnly)) {
     Write-Host "Start it first with its anti-cheat off, then run this again."
-    exit 2
+    exit (Write-RunRecord -Code 2)
   }
   Write-Host "(continuing without it: dry run or configure only)"
 } else {
   Write-Host ("running: {0} pid={1} started={2}" -f $game.ProcessName, $game.Id, $game.StartTime)
 
+  $record['target'] = $game.ProcessName
+  $record['target pid'] = $game.Id
+  try { $record['target started'] = $game.StartTime.ToString('yyyy-MM-dd HH:mm:ss') } catch { }
+  try { $exePath = $game.Path } catch { $exePath = $null }
+  if ($exePath) {
+    $record['target exe']     = $exePath
+    $record['target version'] = Get-FileVersionString -Path $exePath
+    $record['target sha256']  = Get-FileSha256 -Path $exePath
+    if ($record['target version']) { $gameTag = ConvertTo-Tag -Value $record['target version'] }
+  }
+
   $cmdline = (Get-CimInstance Win32_Process -Filter "ProcessId = $($game.Id)" -ErrorAction SilentlyContinue).CommandLine
   Write-Host "command line: $cmdline"
+  $record['target command line'] = $cmdline
 
+  # A list that could not be read and a list with no EasyAntiCheat in it are
+  # different statements: without the list this script may only say it could not look.
   $eacModule = $null
+  $modulesReadable = $false
+  $moduleError = $null
   try {
-    $eacModule = ($game.Modules | Where-Object { $_.ModuleName -match 'EasyAntiCheat' } | Select-Object -First 1).ModuleName
+    $mods = $game.Modules
+    $modulesReadable = $true
+    $eacModule = ($mods | Where-Object { $_.ModuleName -match 'EasyAntiCheat' } | Select-Object -First 1).ModuleName
   } catch {
-    Write-Host "module list unavailable (this needs elevation): $($_.Exception.Message)"
+    $moduleError = $_.Exception.Message
+    Write-Host "module list unavailable (this needs elevation): $moduleError"
   }
-  if ($eacModule) { Write-Host "EASY ANTI-CHEAT LOADED: $eacModule" }
-  elseif ($cmdline) { Write-Host "no EasyAntiCheat module visible in the process" }
+  if ($modulesReadable) { $record['module list readable'] = 'yes' }
+  else { $record['module list readable'] = "no: $moduleError" }
+
+  if ($eacModule) {
+    Write-Host "EASY ANTI-CHEAT LOADED: $eacModule"
+    $record['EasyAntiCheat loaded'] = "yes ($eacModule)"
+  } elseif ($modulesReadable) {
+    Write-Host "no EasyAntiCheat module in the process"
+    $record['EasyAntiCheat loaded'] = 'no'
+  } else {
+    Write-Host "EasyAntiCheat state unknown: the module list could not be read"
+    $record['EasyAntiCheat loaded'] = 'unknown (module list unreadable)'
+  }
 
   # The process only counts as anti-cheat-free when the flag is present and no
   # EAC module is loaded; the flag alone has been observed with EAC still live.
   $clean = $cmdline -and ($cmdline -match '-no-?eac') -and (-not $eacModule)
   if (-not $clean) {
+    if (-not $modulesReadable) {
+      Write-Host "REFUSING: the module list could not be read, so anti-cheat state cannot be verified."
+    }
     Write-Host "REFUSING: this process is not verifiably anti-cheat-free. Attaching can get the account banned."
     Write-Host "Relaunch the game from its anti-cheat-disabled entry, then run this again."
-    if (-not $Force) { if (-not $DryRun) { exit 3 } }
+    if (-not $Force) { if (-not $DryRun) { exit (Write-RunRecord -Code 3) } }
     Write-Host "(continuing: dry run or -Force)"
   }
 }
+
+# Named after both builds: a log then names the Cheat Engine and game versions
+# that produced it, not only the day it was taken.
+$capture    = Join-Path $OutDir ("run-capture-$ceTag-$gameTag.txt")
+$captureLua = $capture.Replace('\', '/')
+$record['capture'] = $capture
 
 # --- 2. configure ------------------------------------------------------------
 Write-Host "== 2. configure"
@@ -170,7 +289,7 @@ if ($DryRun) {
 
 if (-not $ce) {
   Write-Host "Cheat Engine not found: install it, or pass -CheatEngine <path to cheatengine-x86_64.exe>."
-  exit 4
+  exit (Write-RunRecord -Code 4)
 }
 
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
@@ -191,11 +310,11 @@ if ($ConfigureOnly) {
 $autorunDir = Split-Path -Parent $autorun
 if (-not (Test-Path -LiteralPath $autorunDir)) {
   Write-Host "MISSING autorun folder: $autorunDir"
-  exit 4
+  exit (Write-RunRecord -Code 4)
 }
 if ((Test-Path -LiteralPath $autorun) -and -not $Force) {
   Write-Host "REFUSING: $autorun already exists (another run, or a leftover copy). Re-run with -Force."
-  exit 5
+  exit (Write-RunRecord -Code 5)
 }
 
 # An autorun file reached with -Force belongs to someone else until this run ends.
@@ -209,7 +328,9 @@ if ($hadAutorun) {
 
 Copy-Item -LiteralPath $wrapOut -Destination $autorun -Force
 Write-Host "== 3. installed autorun copy, starting Cheat Engine"
-if (Test-Path $capture) { Remove-Item $capture -Force }
+# This run owns $capture for its own CE + game build pair; an older file under the
+# same name would otherwise be read as this run's result.
+if (Test-Path $capture) { Write-Host "replacing earlier capture: $capture"; Remove-Item $capture -Force }
 if (Test-Path $attach)  { Remove-Item $attach -Force }
 
 $ceProc = Start-Process -FilePath $ce -PassThru
@@ -257,10 +378,15 @@ if ($restoreFailed) {
   Write-Host "###############################################################"
 }
 
+# The record carries the final exit code, so it is written once that is settled and
+# before the logs are echoed: it survives even if printing them fails.
+$exitCode = Get-RunExitCode -RestoreFailed $restoreFailed -Finished $finished
+Write-RunRecord -Code $exitCode | Out-Null
+
 # --- 4. logs -----------------------------------------------------------------
 Write-Host "== 4. attach log ($attach)"
 if (Test-Path $attach) { Get-Content -LiteralPath $attach } else { Write-Host "(no attach log: the wrapper did not run)" }
 Write-Host "== 5. capture ($capture)"
 if (Test-Path $capture) { Get-Content -LiteralPath $capture } else { Write-Host "(no capture)" }
 
-exit (Get-RunExitCode -RestoreFailed $restoreFailed -Finished $finished)
+exit $exitCode

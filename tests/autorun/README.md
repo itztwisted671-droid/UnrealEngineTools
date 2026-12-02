@@ -68,8 +68,21 @@ autorun copy and prints both logs.
 
 The script keeps no machine-specific paths. It derives the repo root from its own location, so it
 only works from inside `tests/autorun`, and it looks for Cheat Engine in the usual install folders
-(or takes `-CheatEngine <path>`). Configured copies and the two logs go to
+(or takes `-CheatEngine <path>`). Configured copies, the two logs and `run.txt` go to
 `%TEMP%\ue-preflight` (`-OutDir` to change it), so a run leaves the working tree clean.
+
+`run.txt` records what a run was made of and how it ended: the Cheat Engine executable, its file
+version and sha256; the target's process name, pid, start time, executable path, file version and
+sha256; its command line; whether the module list could be read; whether `EasyAntiCheat` was loaded
+(`unknown`, not `no`, when the list could not be read); the capture path; and the final exit code.
+It is written for every run that gets as far as looking for the game, refusals included, so a failed
+run can be audited without keeping the console output.
+
+The capture is named after both builds, `run-capture-<cheat engine version>-<game version>.txt`, so
+a log names the Cheat Engine and game versions that produced it; `unknown-game` appears when the game
+was not running. The name is the build pair, so a later run on the same pair replaces the file: the
+script prints `replacing earlier capture` and removes it before starting, so a stale `done` cannot be
+read as this run's result, and `run.txt` states which run is current.
 
 It only ever stops the Cheat Engine it launched itself, by the PID it recorded, plus that
 process's children: a Cheat Engine window you already have open with your own table is left
