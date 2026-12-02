@@ -192,15 +192,24 @@ function checkMeasuredCitations(text) {
   let paragraph = null;
   // Prose wraps wherever the window is narrow, so a claim is judged as the paragraph it is: "measured
   // on 7.5" ending a line and "in 5.5" starting the next is still one sentence. Headings and bullets
-  // stand alone, and a fenced capture is not prose at all. The line the check names is the paragraph's
-  // first, which is where a reader looking for the sentence would start.
+  // stand alone, and a fenced capture is not prose at all. What the message names is the line the
+  // citation itself sits on, not the paragraph's first: a long paragraph can begin several lines
+  // above the sentence that cites the section.
   const flush = () => {
     if (!paragraph) return;
-    const prose = paragraph.parts.join(' ');
+    const parts = [];
+    let offset = 0;
+    for (const part of paragraph.parts) {
+      parts.push({ text: part.text, line: part.line, start: offset });
+      offset += part.text.length + 1;
+    }
+    const prose = parts.map((part) => part.text).join(' ');
     if (MEASURED.test(prose)) {
       for (const hit of prose.matchAll(CITATION)) {
         const label = hit[1] || hit[2];
-        if (unbacked.includes(label)) offenders.push('line ' + paragraph.line + ' calls ' + label + ' measured, but that block is ' + UNBACKED);
+        if (!unbacked.includes(label)) continue;
+        const part = parts.filter((candidate) => candidate.start <= hit.index).pop();
+        offenders.push('line ' + (part ? part.line : paragraph.line) + ' calls ' + label + ' measured, but that block is ' + UNBACKED);
       }
     }
     paragraph = null;
@@ -217,7 +226,7 @@ function checkMeasuredCitations(text) {
       return;
     }
     if (!paragraph) paragraph = { line: index + 1, parts: [] };
-    paragraph.parts.push(trimmed);
+    paragraph.parts.push({ text: trimmed, line: index + 1 });
   });
   flush();
   const detail = offenders.slice(0, 5).join(' | ') + (offenders.length > 5 ? ' (and ' + (offenders.length - 5) + ' more)' : '');
