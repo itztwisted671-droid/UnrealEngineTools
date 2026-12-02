@@ -171,6 +171,12 @@ try {
   check('the citation is the only check it breaks', (measuredCitation.out.match(/^FAIL /gm) || []).length === 1, (measuredCitation.out.match(/^FAIL .*/gm) || []).join(' | '));
   check('it names the line and the section', /FAIL no prose calls an unbacked section measured: line \d+ calls 5\.4 measured, but that block is \*\*Unbacked:\*\*/.test(measuredCitation.out), measuredCitation.out);
 
+  // A bare reference after a word that points counts too: "measured in 5.5" is the same claim.
+  const bareCitation = claims(rewritten('measured-bare', '5.5 is that run on 7.5 as transcribed, where the same list reports every API missing.', 'the same list was measured in 5.5, where it reports every API missing.'));
+  check('a bare "measured in 5.5" fails', bareCitation.code === 1, 'exit=' + bareCitation.code);
+  check('the bare reference is the only check it breaks', (bareCitation.out.match(/^FAIL /gm) || []).length === 1, (bareCitation.out.match(/^FAIL .*/gm) || []).join(' | '));
+  check('it names the line and 5.5', /FAIL no prose calls an unbacked section measured: line \d+ calls 5\.5 measured/.test(bareCitation.out), bareCitation.out);
+
   // The same log under another name is not the file 5.4.1 quotes, even though every line matches.
   const renamed = path.join(sandbox, 'renamed-capture.txt');
   fs.copyFileSync(LOG, renamed);

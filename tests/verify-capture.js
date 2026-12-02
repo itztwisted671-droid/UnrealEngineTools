@@ -179,7 +179,11 @@ function checkMeasuredHeadings(text) {
 // The same claim one line higher: prose that points at a section as the place a result was measured
 // promises that section's capture just as a heading does. Citing an unbacked section is refused for
 // the same reason, so the sentence and the block cannot tell different stories about one block.
-const CITATION = /\(5\.(?:4\.1|4|5)\)/g;
+// A reference counts in parentheses - "(5.4)" - or after a word that turns the number into a pointer
+// - "in 5.4", "see 5.5". A bare number in ordinary prose, as in "every section 5.4 and 5.5 record",
+// says nothing about where a result came from, and the rule text describing this check would be the
+// first thing such a test failed.
+const CITATION = /\((5\.(?:4\.1|4|5))\)|\b(?:in|under|from|per|see|at|by)\s+(5\.(?:4\.1|4|5))\b/gi;
 
 function checkMeasuredCitations(text) {
   const unbacked = CLAIM_SECTIONS.filter(([, prefix]) => sectionLines(text, prefix).some((line) => line.startsWith(UNBACKED))).map(([label]) => label);
@@ -191,8 +195,8 @@ function checkMeasuredCitations(text) {
       return;
     }
     if (inFence || !MEASURED.test(line)) return;
-    for (const spoken of line.match(CITATION) || []) {
-      const label = spoken.slice(1, -1);
+    for (const hit of line.matchAll(CITATION)) {
+      const label = hit[1] || hit[2];
       if (unbacked.includes(label)) offenders.push('line ' + (index + 1) + ' calls ' + label + ' measured, but that block is ' + UNBACKED);
     }
   });
