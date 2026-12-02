@@ -383,6 +383,35 @@ try {
   Check 'no node or bun: it is printed, not left silent' ($r12.Output -match 'capture verdict: not checked \(no node or bun on PATH\)') ''
   Check 'no node or bun: the capture is still written' (Test-Path -LiteralPath (Join-Path $out12 ("run-capture-unknown-$targetTag.txt"))) ''
   Stop-Process -Id $bareId -Force -ErrorAction SilentlyContinue
+
+  # --- 13. the verifier itself is missing -----------------------------------
+  # A copy of the runner in a fake repo whose tests/ holds no verify-capture.js: the real one
+  # the other cases need is never moved, and its hash is checked before and after.
+  $realVerifier = Join-Path (Split-Path -Parent $here) 'verify-capture.js'
+  $realHash = (Get-FileHash -LiteralPath $realVerifier -Algorithm SHA256).Hash
+  $fakeRoot = Join-Path $sandbox 'fake-repo'
+  $fakeHere = Join-Path $fakeRoot 'tests\autorun'
+  New-Item -ItemType Directory -Force -Path $fakeHere | Out-Null
+  foreach ($f in @('scan-mcc.ps1', 'run_on_game.lua', 'preflight_driver.lua')) {
+    Copy-Item -LiteralPath (Join-Path $here $f) -Destination (Join-Path $fakeHere $f)
+  }
+  $repoRoot = Split-Path -Parent (Split-Path -Parent $here)
+  foreach ($f in @('UEInfoScanner.LUA', 'UEAPIPreflightSelfTest.LUA', 'UEInfoStructureDissect.LUA')) {
+    Copy-Item -LiteralPath (Join-Path $repoRoot $f) -Destination (Join-Path $fakeRoot $f)
+  }
+  Check 'verifier missing: the fake repo really has no verifier' (-not (Test-Path -LiteralPath (Join-Path $fakeRoot 'tests\verify-capture.js'))) ''
+  $out13 = Join-Path $sandbox 'out13'
+  $ce13 = New-StubCheatEngine -Name 'ce13' -Mode 'reallog' -OutDir $out13
+  Copy-Item -LiteralPath (Join-Path $logs '7.7.0.10621-2026-12-02.log') -Destination (Join-Path $ce13.Dir 'real.log')
+  $orphanId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 3
+  $text13 = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $fakeHere 'scan-mcc.ps1') -Target $targetName -CheatEngine $ce13.Exe -OutDir $out13 -Wait 30 2>&1 | Out-String)
+  $code13 = $LASTEXITCODE
+  Check 'verifier missing: exit 0, the run itself is unaffected' ($code13 -eq 0) "exit=$code13"
+  Check 'verifier missing: run.txt records the capture as unjudged' ((Get-RecordValue -Path (Join-Path $out13 'run.txt') -Key 'capture verdict') -eq 'not checked (tests/verify-capture.js is missing)') (Get-RecordValue -Path (Join-Path $out13 'run.txt') -Key 'capture verdict')
+  Check 'verifier missing: it is printed, not left silent' ($text13 -match 'capture verdict: not checked \(tests/verify-capture\.js is missing\)') ''
+  Check 'verifier missing: the real verifier is untouched' ((Get-FileHash -LiteralPath $realVerifier -Algorithm SHA256).Hash -eq $realHash) ''
+  Stop-Process -Id $orphanId -Force -ErrorAction SilentlyContinue
 }
 finally {
   Stop-Tracked
