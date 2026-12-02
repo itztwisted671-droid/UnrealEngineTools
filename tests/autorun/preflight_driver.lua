@@ -5,7 +5,8 @@
 --Table -> Lua Engine. Function addresses and version strings vary per run, and the
 --driver behind the archived captures was not kept, so this reproduces their sections,
 --not their bytes. It was added without a Cheat Engine build to run it against: it is
---parsed by tests/syntax.js and has not been executed on CE.
+--parsed by tests/syntax.js and has not been executed on CE. It puts the original print and
+--messageDialog back at the end, so it silences dialogs for its own run only.
 
 local ROOT = 'C:/path/to/UnrealEngineTools/'                 --edit: folder holding the three .LUA files
 local LOG  = 'C:/path/to/UnrealEngineTools/preflight_log.txt' --edit: capture file, or nil for console only
@@ -18,6 +19,7 @@ if LOG and io and io.open then
 end
 
 local realPrint = print
+local realMessageDialog = messageDialog
 local function emit(s)
   if out then
     out:write(s, '\n')
@@ -99,4 +101,9 @@ if okStructure and s then
 end
 
 emit('done')
+
+--hand both globals back before exiting, or every later script in the session stays silenced
+print = realPrint
+messageDialog = realMessageDialog
+
 if out then out:close() end

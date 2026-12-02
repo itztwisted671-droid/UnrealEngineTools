@@ -19,6 +19,10 @@ Function addresses and version strings differ per run, and the driver behind the
 captures was not kept: expect the same sections, not the same bytes. If Cheat Engine's Lua
 has no `io`, no file is written and every line is printed instead.
 
+The driver overrides `print` and `messageDialog` to count them, so the capture affects its
+own run only: both are put back before it exits, and any later script's dialogs print as
+usual. If the run is interrupted partway, restore or restart Cheat Engine before using it.
+
 ## Hashes and the archived logs
 
 `script-hashes.txt` lists the sha256 of the three scripts the driver loads; regenerate it after
