@@ -418,6 +418,58 @@ __report_string = table.concat({__load1, __calls, __load2, __reloadCall, __state
   }
 }
 
+// the re-dofile advice: niling an API leaves the self-test's rows alone until the
+// block is reloaded, and the reloaded block makes the next run read MISSING
+{
+  const code =
+    preamble +
+    `
+__created = 0
+function registerStructureDissectOverride2() end
+function enumSectionsOfModule() return {} end
+function createStructure(name)
+  __created = __created + 1
+  local s = { getElementByOffsetExact = function() return 0 end, destroy = function() end }
+  s.addElement = function() return setmetatable({ DoNotAutoExpand = true }, { __newindex = function() error('nope') end }) end
+  return s
+end
+local block = assert(load([==[${preflight}]==], '=preflight'))
+block()
+local selftest = assert(load([==[${selfTest}]==], '=(selftest)'))
+selftest()
+enumSectionsOfModule = nil
+selftest()
+block = assert(load([==[${preflight}]==], '=preflight'))
+block()
+selftest()
+__report_string = __report() .. '\\nDIALOGS=' .. #__dialogs
+`;
+  const r = runLua(code);
+  const bad = [];
+  let states = [];
+  if (!r.ok) {
+    bad.push("lua error " + r.err);
+  } else {
+    const runs = String(r.out).split("UE API pre-flight self-test").slice(1);
+    if (runs.length !== 3) bad.push(`${runs.length} self-test runs, want 3`);
+    states = runs.map((run) => {
+      const m = run.match(/enumSectionsOfModule\s+([A-Za-z]+)/);
+      return m ? m[1] : "(no row)";
+    });
+    if (states.join(",") !== "present,present,MISSING") bad.push(`rows ${states.join(",")} want present,present,MISSING`);
+    if (!r.out.includes("UEInfoScanner guard: reports missing enumSectionsOfModule")) bad.push("reloaded guard verdict missing");
+    if (!r.out.includes("DIALOGS=1")) bad.push("wanted exactly the reload's dialog: " + (String(r.out).match(/DIALOGS=\d+/) || "(none)"));
+  }
+  if (bad.length) {
+    failures++;
+    console.log("SCENARIO re-dofile makes the next self-test read MISSING: FAIL");
+    bad.forEach((b) => console.log("   " + b));
+    if (r.ok) console.log(String(r.out).replace(/^/gm, "   | "));
+  } else {
+    console.log("SCENARIO re-dofile makes the next self-test read MISSING: ok (present, present, MISSING)");
+  }
+}
+
 // a needs entry with no probe row is an error, not an unknown row
 {
   const code =
