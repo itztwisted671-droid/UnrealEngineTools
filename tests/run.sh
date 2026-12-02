@@ -28,6 +28,10 @@ fi
 # fixture, so this fails if the doc stops naming a section the driver prints, or the hash file
 # and the files it covers drift apart. Provenance is not checked here: the log has no run.txt.
 "$run" verify-capture.js --capture ../logs/7.7.0.10621-2026-12-02.log --sections-only
+# verify-capture.test.js builds a run record beside that same capture and covers the strict path:
+# a truthful record passes; an altered hash, a dropped entry, a record naming another capture and
+# no record at all each fail with the message that says why.
+"$run" verify-capture.test.js
 # The runner's own checks drive scan-mcc.ps1 end to end with stand-in processes and
 # a stub Cheat Engine, so they need Windows PowerShell and nothing else.
 if command -v powershell.exe >/dev/null 2>&1; then
