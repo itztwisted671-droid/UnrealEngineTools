@@ -204,6 +204,39 @@ try {
   const prefixName = claims(rewritten('prefix-name', 'scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModule. Update', 'scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModuleEx. Update'));
   check('a longer name does not satisfy a shorter one', prefixName.code === 1, 'exit=' + prefixName.code);
   check('it reports the names the guard really gives', /FAIL 5\.5: the scanner guard asks for enumSectionsOfModule: enumSectionsOfModuleEx/.test(prefixName.out), prefixName.out);
+
+  // --- a fixture for each rule that had only passing evidence ---------------
+  // Each rewrite stops one rule's claim from matching, so that rule is shown to be able to fail and
+  // not only to pass, and the rewrite is narrow enough that nothing else breaks with it.
+  function ruleFails(name, from, to, what, test) {
+    const result = claims(rewritten(name, from, to));
+    check(name + ': exit 1', result.code === 1, 'exit=' + result.code + '\n' + result.out);
+    check(name + ': only that check fails', (result.out.match(/^FAIL /gm) || []).length === 1, 'failing lines: ' + (result.out.match(/^FAIL .*/gm) || []).join(' | '));
+    check(name + ': ' + what, test.test(result.out), result.out);
+  }
+
+  ruleFails('no-row-rule', 'No `DoNotAutoExpand` row, and no guard line naming it.', 'No `NotAProperty` row, and no guard line naming it.', 'it reports the advisory line as missing', /FAIL 5\.4\.1: an advisory line mentions NotAProperty instead: no such line/);
+
+  ruleFails('stays-rule', '`DoNotAutoExpand` stays `unknown`', '`DoNotAutoExpand` stays `present`', 'it reports the row as absent', /FAIL 5\.4: DoNotAutoExpand reads present: no such row/);
+
+  ruleFails('global-and-listed-rule', '`getElementByOffsetExact` is `nil` as a global and still `present`', '`getElementByOffsetExact` is `nil` as a global and still `unknown`', 'it reports the status row as absent', /FAIL 5\.4: getElementByOffsetExact is unknown in the status list: no such row/);
+
+  // Both of these put into 5.4's block a line its prose says is not there.
+  ruleFails('no-tally-rule', 'write DoNotAutoExpand ok=true err=nil\ndone', 'write DoNotAutoExpand ok=true err=nil\ndialogs total=0\ndone', 'it finds the tally that should not be there', /FAIL 5\.4: the capture has no dialog tally: dialogs total=0/);
+
+  ruleFails('no-dialog-rule', 'write DoNotAutoExpand ok=true err=nil\ndone', 'write DoNotAutoExpand ok=true err=nil\n[messageDialog] zz\t1\t2\ndone', 'it finds the dialog line that should not be there', /FAIL 5\.4: no messageDialog line appears: \[messageDialog\] zz/);
+
+  // The refusal rule's six checks: the verdict, and each guard naming only its own caller's APIs.
+  ruleFails('refusal-verdict', 'scanner guard -> false /', 'scanner guard -> true /', 'it reports that the guard does not refuse', /FAIL 5\.5: the scanner guard refuses: reads true \//);
+
+  ruleFails('refusal-names', 'scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModule. Update', 'scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModule, registerStructureDissectOverride2. Update', "it reports that the scanner named another caller's API", /FAIL 5\.5: the scanner guard asks for nothing else: enumSectionsOfModule, registerStructureDissectOverride2/);
+
+  ruleFails('stays-at-rule', '`dialogs after dissect load` stays at 1', '`dialogs after dissect load` stays at 3', 'it reports the count the line really has', /FAIL 5\.5: dialogs after dissect load stays at 3: reads dialogs after dissect load=1/);
+
+  // 5.1 has a note that also says "the rows read three `MISSING`", so the anchor starts at the bullet.
+  ruleFails('missing-rows-rule', 'The self-test rows read three `MISSING`', 'The self-test rows read two `MISSING`', 'it counts the MISSING rows', /FAIL 5\.5: 2 MISSING rows: the capture has 3/);
+
+  ruleFails('version-rule', "the self-test's own `Cheat Engine: 7.5.0.7721` comes from", "the self-test's own `Cheat Engine: 7.5.0.7720` comes from", 'it reports the version actually printed', /FAIL 5\.5: the self-test prints 7\.5\.0\.7720: no \[print\] Cheat Engine: 7\.5\.0\.7720/);
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }
