@@ -145,6 +145,11 @@ try {
   check('5.4: it counts the block', /FAIL 5\.4: 4 present rows: the capture has 3/.test(wrongBlockCount.out), wrongBlockCount.out);
 
   // The block itself drifting from its reading note: the guard line changes, the prose does not.
+  // A bullet no rule understands would otherwise be reported as fine by omission.
+  const orphanBullet = claims(rewritten('orphan-bullet', '- `dialogs total=0`. The zero', '- Some reworded sentence with no claim in it.\n- `dialogs total=0`. The zero'));
+  check('a bullet no rule understands fails', orphanBullet.code === 1, 'exit=' + orphanBullet.code);
+  check('it says which bullet escaped', /FAIL 5\.4\.1: this bullet is checked by a rule: no rule matched: Some reworded sentence/.test(orphanBullet.out), orphanBullet.out);
+
   const driftedBlock = claims(rewritten('drifted-block', 'scanner guard -> true / true', 'scanner guard -> true / nil'));
   check('5.4: a block that no longer matches its note fails', driftedBlock.code === 1, 'exit=' + driftedBlock.code);
   check('5.4: it names the line that went missing', /FAIL 5\.4: its own block has scanner guard -> true \/ true: not there/.test(driftedBlock.out), driftedBlock.out);

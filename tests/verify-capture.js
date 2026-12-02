@@ -155,8 +155,11 @@ function checkClaims(options) {
   };
 
   for (const bullet of bullets) {
+    // A bullet no rule understands would pass unexamined, so each one has to be recognised.
+    let matched = 0;
     const negative = bullet.match(/No `([A-Za-z0-9_]+)` row, and no guard line naming it/i);
     if (negative) {
+      matched++;
       const name = negative[1];
       const rows = own.filter((line) => isRow(line) && line.includes(name));
       const guards = own.filter((line) => isGuard(line) && line.includes(name));
@@ -168,6 +171,7 @@ function checkClaims(options) {
 
     const read = bullet.match(/Both guard lines read `([^`]+)`/i);
     if (read) {
+      matched++;
       const want = read[1];
       const scanner = guardTail(own, 'scanner');
       const dissect = guardTail(own, 'dissect');
@@ -177,6 +181,7 @@ function checkClaims(options) {
 
     const quiet = bullet.match(/Both guards are quiet \(`([^`]+)` for the scanner list, `([^`]+)` for the dissect list\)/i);
     if (quiet) {
+      matched++;
       const scanner = guardTail(own, 'scanner');
       const dissect = guardTail(own, 'dissect');
       const verdict = (tail) => (tail === null ? null : tail.split(' / ')[0]);
@@ -186,6 +191,7 @@ function checkClaims(options) {
 
     for (const counted of [bullet.match(/(\w+) rows are `present`/i), bullet.match(/(\w+) `present` rows/i)]) {
       if (!counted || !NUMBERS[counted[1].toLowerCase()]) continue;
+      matched++;
       const want = NUMBERS[counted[1].toLowerCase()];
       const got = presentRows(own);
       check(label + ': ' + want + ' present rows', got === want, got === want ? '' : 'the capture has ' + got);
@@ -193,12 +199,14 @@ function checkClaims(options) {
 
     const stays = bullet.match(/`(\w+)` stays `(\w+)`/);
     if (stays) {
+      matched++;
       const good = hasRow(own, stays[1], stays[2]);
       check(label + ': ' + stays[1] + ' reads ' + stays[2], good, good ? '' : 'no such row');
     }
 
     const both = bullet.match(/`(\w+)` is `(\w+)` as a global and still `(\w+)`/);
     if (both) {
+      matched++;
       const asGlobal = hasRow(own, both[1], both[2]);
       const inList = hasRow(own, both[1], both[3]);
       check(label + ': ' + both[1] + ' is ' + both[2] + ' as a global', asGlobal, asGlobal ? '' : 'no such row');
@@ -206,10 +214,12 @@ function checkClaims(options) {
     }
 
     if (/has no dialog tally/i.test(bullet)) {
+      matched++;
       const got = own.filter((line) => /^dialogs total=/.test(line));
       check(label + ': the capture has no dialog tally', got.length === 0, got.join(' | '));
     }
     if (/absence of any `\[messageDialog\]` line/i.test(bullet)) {
+      matched++;
       const got = own.filter((line) => /^\[messageDialog\]/.test(line));
       check(label + ': no messageDialog line appears', got.length === 0, got.join(' | '));
     }
@@ -219,9 +229,11 @@ function checkClaims(options) {
       const target = targetOf(sentence);
       for (const literal of [...sentence.matchAll(/`([^`]+)`/g)].map((m) => m[1])) {
         if (literal.includes('=') || literal.includes(' -> ')) {
+          matched++;
           const found = target.lines.some((line) => line.includes(literal));
           check(label + ': ' + target.name + ' has ' + literal, found, found ? '' : 'not there');
         } else if (/^\S+ \S+$/.test(literal)) {
+          matched++;
           // A two-word literal is a member row ('DoNotAutoExpand unknown'), a section label
           // ('dissect registration') or a value quoted from one ('NOT CONFIRMED').
           const [namePart, valuePart] = literal.split(' ');
@@ -232,6 +244,8 @@ function checkClaims(options) {
         }
       }
     }
+
+    check(label + ': this bullet is checked by a rule', matched > 0, matched > 0 ? '' : 'no rule matched: ' + bullet.slice(0, 120));
   }
 }
 

@@ -188,8 +188,10 @@ the log passed on the command line, and a sentence that names 5.5 or "5.4.1" is 
 that capture instead. A backticked capture line must appear, both guard readings must match the
 guard lines, the number in "three `present` rows" must match the rows, a member row or section
 label must exist, and a name 5.4.1 says has no row and no guard line must have neither — the
-advisory note that mentions it is not a row. Rewrite a claim, the block, or the log and the check
-fails, so neither section can drift from what it quotes.
+advisory note that mentions it is not a row. Every bullet must also be recognised by one of those
+rules: a reworded or newly added one that matches none fails with `this bullet is checked by a
+rule`, instead of passing because nothing examined it. Rewrite a claim, the block, the log or a
+bullet and the check fails, so neither section can drift from what it quotes.
 
 `tests/run.sh` runs it on the committed 7.7 log with
 `--sections-only`, so the parser and the hash file cannot rot unnoticed, and then runs
