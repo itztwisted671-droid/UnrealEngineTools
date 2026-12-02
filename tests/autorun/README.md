@@ -5,7 +5,9 @@ version, `scanner load`, `raw globals`, `statuses`, both guard lines, `dissect l
 `dissect registration`, the self-test as `[print]` lines, every `[messageDialog]` with its
 `mtError`/`mbOK` arguments, `dialogs total`, and the element write control.
 
-It has not been run against a Cheat Engine build. `tests/syntax.js` parses it, nothing more.
+It has run once, on Cheat Engine 7.7.0.10621 with nothing attached; the log is
+`logs/7.7.0.10621-2026-12-02.log`. `tests/syntax.js` parses it. It has not been run against a
+game process.
 
 ## Running it
 
@@ -26,5 +28,6 @@ usual. If the run is interrupted partway, restore or restart Cheat Engine before
 ## Hashes and the archived logs
 
 `script-hashes.txt` lists the sha256 of the three scripts the driver loads; regenerate it after
-any change to them. The two archived captures are quoted in `PREFLIGHT_VERIFY.md`; their log
-files are not in this repo, so they can be read but not diffed against a fresh run.
+any change to them. The two older captures quoted in `PREFLIGHT_VERIFY.md` have no log file in
+this repo, so they can be read but not diffed against a fresh run; the 2026-12-02 run on
+7.7.0.10621 is committed as `logs/7.7.0.10621-2026-12-02.log`.

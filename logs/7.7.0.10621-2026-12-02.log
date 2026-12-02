@@ -1,0 +1,43 @@
+ce=7.7
+_VERSION=Lua 5.3
+scanner load ok=true err=nil
+type CheckUEAPIStatus=function: 0000000015328870 type CheckUEAPIPreflight=function: 0000000015175170
+dialogs after scanner load=0
+raw globals:
+  enumSectionsOfModule                function
+  registerStructureDissectOverride2   function
+  getElementByOffsetExact             nil
+  DoNotAutoExpand                     nil
+statuses:
+  enumSectionsOfModule                present
+  registerStructureDissectOverride2   present
+  getElementByOffsetExact             present
+  DoNotAutoExpand                     unknown
+scanner guard -> true / nil
+dissect guard -> true / nil
+dissect load ok=true err=nil
+dialogs after dissect load=0
+dissect registration:
+  call ok=true returned=nil / nil
+  dialogs after registration attempt=0
+self-test:
+[print] UE API pre-flight self-test
+[print] Cheat Engine: 7.7.0.10621
+[print] 
+[print]   enumSectionsOfModule             present
+[print]   registerStructureDissectOverride2 present
+[print]   getElementByOffsetExact          present
+[print]   control: unknown names raise     NOT CONFIRMED
+[print] 
+[print]   UEInfoScanner guard: ok
+[print]   UEInfoStructureDissect guard: ok
+[print]   note: the control failed, so the member rows rest on nil answers rather than the object refusing unknown names
+[print]   note: DoNotAutoExpand is set best-effort by UEInfoStructureDissect.LUA and is not checked: it is a property, and a build that accepts any property name cannot confirm it
+self-test ok=true err=nil
+dialogs total=0
+element write control:
+  createStructure ok=true type=userdata
+  addElement ok=true type=userdata
+  write bogus name ok=true err=nil
+  write DoNotAutoExpand ok=true err=nil
+done

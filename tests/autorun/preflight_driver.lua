@@ -4,9 +4,10 @@
 --Edit ROOT (and LOG) and run it in Cheat Engine, from the autorun folder or through
 --Table -> Lua Engine. Function addresses and version strings vary per run, and the
 --driver behind the archived captures was not kept, so this reproduces their sections,
---not their bytes. It was added without a Cheat Engine build to run it against: it is
---parsed by tests/syntax.js and has not been executed on CE. It puts the original print and
---messageDialog back at the end, so it silences dialogs for its own run only.
+--not their bytes. tests/syntax.js parses it, and it has run on Cheat Engine 7.7.0.10621
+--with nothing attached (logs/7.7.0.10621-2026-12-02.log); it has not been run against a game
+--process. It puts the original print and messageDialog back at the end, so it silences
+--dialogs for its own run only.
 
 local ROOT = 'C:/path/to/UnrealEngineTools/'                 --edit: folder holding the three .LUA files
 local LOG  = 'C:/path/to/UnrealEngineTools/preflight_log.txt' --edit: capture file, or nil for console only
