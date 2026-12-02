@@ -311,6 +311,37 @@ __report_string = __report()
   }
 }
 
+// nothing loaded: the self-test says so instead of reporting rows it cannot know
+{
+  const code =
+    preamble +
+    `
+local chunk = assert(load([==[${selfTest}]==], '=(selftest)'))
+chunk()
+__report_string = __report()
+`;
+  const r = runLua(code);
+  const bad = [];
+  if (!r.ok) {
+    bad.push("lua error " + r.err);
+  } else {
+    const rows = r.out.split("\n").filter((l) => /^\s{2}\S+\s+(present|MISSING|unknown)$/.test(l));
+    if (!r.out.includes("UEAPIPreflightNeeds is not loaded")) bad.push("no not-loaded line");
+    if (!r.out.includes("dofile('C:/path/to/UnrealEngineTools/UEInfoScanner.LUA')")) bad.push("no dofile hint");
+    if (rows.length !== 0) bad.push(`${rows.length} rows printed, want 0`);
+    if (r.out.includes("DoNotAutoExpand is set best-effort")) bad.push("advisory printed after the stop");
+  }
+  if (bad.length) {
+    failures++;
+    console.log("SCENARIO scanner not loaded: FAIL");
+    bad.forEach((b) => console.log("   " + b));
+    if (r.ok) console.log(r.out.replace(/^/gm, "   | "));
+  } else {
+    console.log("SCENARIO scanner not loaded (message, no rows): ok");
+    if (process.env.SHOW) console.log(r.out.replace(/^/gm, "   | "));
+  }
+}
+
 // probe runs once: createStructure counted across several calls
 {
   const code =
