@@ -147,7 +147,7 @@ Record the `Help → About` version, the failing line and which half failed: tha
 
 ### 5.4 Measured: Cheat Engine 7.7.0.10621
 
-Run through CE's `autorun` folder, with `print`, `messageDialog` and the log captured to a file: the run directory was a copy of the installed x86_64 build, and both script files came from this branch. The log was taken before `DoNotAutoExpand` was dropped from the list, so it shows a fourth row and a guard line naming it; the list has changed since, and this remains the last capture on this build. `tests/autorun/preflight_driver.lua` emits the same sections for a fresh capture; it was added without a Cheat Engine build to run it against, so this block stays the record.
+Run through CE's `autorun` folder, with `print`, `messageDialog` and the log captured to a file: the run directory was a copy of the installed x86_64 build, and both script files came from this branch. The log was taken before `DoNotAutoExpand` was dropped from the list, so it shows a fourth row and a guard line naming it; the list has changed since, and this remains the last capture on this build. `tests/autorun/preflight_driver.lua` emits these sections for a fresh capture; it has not been run against Cheat Engine, so this block stays the record.
 
 ```
 ce=7.7
@@ -199,7 +199,7 @@ The output for the current list has not been captured in a Cheat Engine session 
 
 ### 5.5 Measured: Cheat Engine 7.5.0.7721
 
-Run through CE's `autorun` folder on a copy of the portable 7.5.0.7721 build, with `print` and `messageDialog` captured to a file, the three scripts taken from this branch, and the same driver shape as the 7.7 record (the driver in `tests/autorun/` produces these sections). This is the build that lacks every API the scripts need, so it is the measured form of the 5.1 notes and of section 4's `MISSING` rows.
+Run through CE's `autorun` folder on a copy of the portable 7.5.0.7721 build, with `print` and `messageDialog` captured to a file, the three scripts taken from this branch, and the same driver shape as the 7.7 record (see `tests/autorun/preflight_driver.lua`). This is the build that lacks every API the scripts need, so it is the measured form of the 5.1 notes and of section 4's `MISSING` rows.
 
 ```
 ce=7.51

@@ -1,33 +1,26 @@
 # Autorun driver for the PREFLIGHT_VERIFY captures
 
 `preflight_driver.lua` emits the sections quoted in `PREFLIGHT_VERIFY.md` 5.4 and 5.5: the CE
-version, `scanner load`, the type line, `raw globals`, `statuses`, both guard lines, `dissect load`,
-`dissect registration`, the self-test output as `[print]` lines, every `[messageDialog]` with its
+version, `scanner load`, `raw globals`, `statuses`, both guard lines, `dissect load`,
+`dissect registration`, the self-test as `[print]` lines, every `[messageDialog]` with its
 `mtError`/`mbOK` arguments, `dialogs total`, and the element write control.
+
+It has not been run against a Cheat Engine build. `tests/syntax.js` parses it, nothing more.
 
 ## Running it
 
-1. Edit `ROOT` and `LOG` at the top of the script.
-2. Copy the file into Cheat Engine's `autorun` folder (next to `cheatengine-x86_64.exe`).
-3. Start Cheat Engine and read the log. The 7.5 record came from a copy of the portable
-   7.5.0.7721 build; the 7.7 record from a copy of the installed x86_64 build, so the installed
-   CE is not touched.
-4. Commit the log together with `script-hashes.txt` regenerated at that same commit, so the
-   capture names the scripts it ran.
+1. Edit `ROOT` (and `LOG`, or set it to `nil` to keep to the console).
+2. Copy the file into Cheat Engine's `autorun` folder, or load it in `Table → Lua Engine`.
+   The archived runs used a copy of the build, so the installed CE was not touched.
+3. Commit the log with `script-hashes.txt` regenerated at that same commit, so the capture
+   names the scripts it ran.
 
-## What the log does not tell you
+Function addresses and version strings differ per run, and the driver behind the archived
+captures was not kept: expect the same sections, not the same bytes. If Cheat Engine's Lua
+has no `io`, no file is written and every line is printed instead.
 
-Function addresses and the CE version strings differ per run; the archived 5.4 and 5.5 blocks came
-from a driver that was not kept, so this one reproduces their sections, not their bytes. `io` is
-not guaranteed to exist in Cheat Engine's Lua: if the file is not written, every line is still
-printed to the console, which can be captured instead.
+## Hashes and the archived logs
 
-The two archived captures are quoted in `PREFLIGHT_VERIFY.md`; their original log files are not in
-this repo, so they cannot be diffed against a fresh run, only read.
-
-## Hashes
-
-`script-hashes.txt` lists the sha256 of the three scripts the driver loads. Regenerate it after any
-change with:
-
-    sha256sum UEInfoScanner.LUA UEAPIPreflightSelfTest.LUA UEInfoStructureDissect.LUA
+`script-hashes.txt` lists the sha256 of the three scripts the driver loads; regenerate it after
+any change to them. The two archived captures are quoted in `PREFLIGHT_VERIFY.md`; their log
+files are not in this repo, so they can be read but not diffed against a fresh run.

@@ -1,53 +1,41 @@
---Autorun driver for the capture sections quoted in PREFLIGHT_VERIFY.md 5.4 and 5.5.
---Copy this file into Cheat Engine's autorun folder, edit ROOT and LOG below, start
---Cheat Engine, and read the log. It emits the same sections those captures show:
---the CE version, the raw globals, the statuses, both guards, the self-test output,
---the dissect registration attempt, the element write control, and a dialog count.
---
---It is not byte-identical to those captures: function addresses and the CE version
---strings change per run, and the driver that produced them was not kept. Treat the
---section labels as the contract, not the exact text.
---
---This file was added to the repo without a Cheat Engine build to run it against, so
---it is syntax checked (tests/syntax.js) but has not been executed on CE.
+--Driver for the capture sections quoted in PREFLIGHT_VERIFY.md 5.4 and 5.5: the CE
+--version, the raw globals, the statuses, both guards, the dissect registration attempt,
+--the self-test output, and the element write control, with every dialog counted.
+--Edit ROOT (and LOG) and run it in Cheat Engine, from the autorun folder or through
+--Table -> Lua Engine. Function addresses and version strings vary per run, and the
+--driver behind the archived captures was not kept, so this reproduces their sections,
+--not their bytes. It was added without a Cheat Engine build to run it against: it is
+--parsed by tests/syntax.js and has not been executed on CE.
 
-local ROOT = 'C:/path/to/UnrealEngineTools/'                 -- edit: folder holding the three .LUA files
-local LOG  = 'C:/path/to/UnrealEngineTools/preflight_log.txt' -- edit: where the capture is written
+local ROOT = 'C:/path/to/UnrealEngineTools/'                 --edit: folder holding the three .LUA files
+local LOG  = 'C:/path/to/UnrealEngineTools/preflight_log.txt' --edit: capture file, or nil for console only
 
-local lines = {}
-local sink = nil
-do
-  --CE may not expose io at all; then the console still gets every line
-  local ok, file = pcall(function() return io.open(LOG, 'w') end)
-  if ok and file then sink = file end
+--one unverified step: if this Lua has no io, nothing is written and the console has all of it
+local out
+if LOG and io and io.open then
+  local ok, file = pcall(io.open, LOG, 'w')
+  if ok then out = file end
 end
 
+local realPrint = print
 local function emit(s)
-  lines[#lines + 1] = s
-  if sink then
-    sink:write(s, '\n')
-    sink:flush()
+  if out then
+    out:write(s, '\n')
+    out:flush()
   end
+  realPrint(s)
 end
 
 local dialogs = {}
-local realPrint = print
 function print(...)
   local parts = {}
   for i = 1, select('#', ...) do parts[i] = tostring((select(i, ...))) end
-  local line = '[print] ' .. table.concat(parts, ' ')
-  emit(line)
-  realPrint(line)
+  emit('[print] ' .. table.concat(parts, ' '))
 end
 
-mtError = mtError or 1
-mbOK = mbOK or 2
 function messageDialog(msg, kind, buttons)
-  local text = tostring(msg)
-  dialogs[#dialogs + 1] = text
-  local line = '[messageDialog] ' .. text .. '\t' .. tostring(kind) .. '\t' .. tostring(buttons)
-  emit(line)
-  realPrint(line)
+  dialogs[#dialogs + 1] = tostring(msg)
+  emit('[messageDialog] ' .. tostring(msg) .. '\t' .. tostring(kind) .. '\t' .. tostring(buttons))
   return 1
 end
 
@@ -58,7 +46,7 @@ local NAMES = {
   'DoNotAutoExpand',
 }
 
-emit('ce=' .. tostring(getCEVersion and getCEVersion() or 'no getCEVersion'))
+emit('ce=' .. tostring(getCEVersion and getCEVersion() or '?'))
 emit('_VERSION=' .. tostring(_VERSION))
 
 local okLoad, loadErr = pcall(dofile, ROOT .. 'UEInfoScanner.LUA')
@@ -73,8 +61,7 @@ end
 
 emit('statuses:')
 for i = 1, #NAMES do
-  local state = CheckUEAPIStatus(NAMES[i])
-  emit(string.format('  %-35s %s', NAMES[i], tostring(state)))
+  emit(string.format('  %-35s %s', NAMES[i], tostring(CheckUEAPIStatus(NAMES[i]))))
 end
 
 local okScanner, msgScanner = CheckUEAPIPreflight(UEAPIPreflightNeeds.scanner)
@@ -82,8 +69,8 @@ emit('scanner guard -> ' .. tostring(okScanner) .. ' / ' .. tostring(msgScanner)
 local okDissect, msgDissect = CheckUEAPIPreflight(UEAPIPreflightNeeds.dissect)
 emit('dissect guard -> ' .. tostring(okDissect) .. ' / ' .. tostring(msgDissect))
 
-local okDissectLoad, dissectLoadErr = pcall(dofile, ROOT .. 'UEInfoStructureDissect.LUA')
-emit('dissect load ok=' .. tostring(okDissectLoad) .. ' err=' .. tostring(dissectLoadErr))
+local okDissectLoad, dissectErr = pcall(dofile, ROOT .. 'UEInfoStructureDissect.LUA')
+emit('dissect load ok=' .. tostring(okDissectLoad) .. ' err=' .. tostring(dissectErr))
 emit('dialogs after dissect load=' .. #dialogs)
 
 emit('dissect registration:')
@@ -112,4 +99,4 @@ if okStructure and s then
 end
 
 emit('done')
-if sink then sink:close() end
+if out then out:close() end
