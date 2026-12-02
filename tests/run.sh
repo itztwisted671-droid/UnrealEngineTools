@@ -10,7 +10,17 @@ if [ ! -d node_modules ]; then
     npm install --no-audit --no-fund
   fi
 fi
+# node is the documented runtime, but bun runs both scripts as-is, so use it when
+# node is not installed.
+if command -v node >/dev/null 2>&1; then
+  run=node
+elif command -v bun >/dev/null 2>&1; then
+  run=bun
+else
+  echo "tests/run.sh needs node or bun on PATH" >&2
+  exit 1
+fi
 # syntax.js parses the .LUA files; --skip-parse keeps preflight.js from printing
 # the same parse lines a second time.
-node syntax.js
-node preflight.js --skip-parse
+"$run" syntax.js
+"$run" preflight.js --skip-parse
