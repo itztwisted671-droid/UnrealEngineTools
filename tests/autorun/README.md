@@ -74,9 +74,17 @@ only works from inside `tests/autorun`, and it looks for Cheat Engine in the usu
 `run.txt` records what a run was made of and how it ended: the Cheat Engine executable, its file
 version and sha256; the target's process name, pid, start time, executable path, file version and
 sha256; its command line; whether the module list could be read; whether `EasyAntiCheat` was loaded
-(`unknown`, not `no`, when the list could not be read); the capture path; and the final exit code.
-It is written for every run that gets as far as looking for the game, refusals included, so a failed
-run can be audited without keeping the console output.
+(`unknown`, not `no`, when the list could not be read); the capture path; the hashes of the driver
+and scripts the run used; the verdict of `tests/verify-capture.js` on the capture; and the final exit
+code. It is written for every run that gets as far as looking for the game, refusals included, so a
+failed run can be audited without keeping the console output.
+
+The capture is judged as part of the run: once it has finished, `scan-mcc.ps1` calls
+`tests/verify-capture.js` on it and records `capture verdict` (`pass (n checks)`, `fail: …`,
+`not judged (no capture finished)`, or `not checked (…)` when no `node` or `bun` is on `PATH`). The
+verdict does not change the exit code: the run reports what it found, and a capture that is missing
+a section is visible in `run.txt` without a second command. Because the verifier reads `run.txt`
+itself, that file is written before the verdict is taken and rewritten with it.
 
 The capture is named after both builds, `run-capture-<cheat engine version>-<game version>.txt`, so
 a log names the Cheat Engine and game versions that produced it; `unknown-game` appears when the game
@@ -131,7 +139,8 @@ attach log and capture the way the Lua files would. The runner's `-OutDir` is in
 `%TEMP%`, so nothing outside it is written. The cases cover the wait (found and timed out), a refusal
 without `-no-eac`, both exit 4 paths (no Cheat Engine found, and a Cheat Engine with no `autorun`
 folder beside it), the exit 5 refusal when an `autorun` file is already there and `-Force` was not
-given (leaving that file untouched), the false-allow warning, the capture name built from both builds, `run.txt`, the
+given (leaving that file untouched), the verdict a run records for its own capture (a fail for the stub's
+`done`, a pass when the stub writes the committed 7.7 log), the false-allow warning, the capture name built from both builds, `run.txt`, the
 kill scope (its own Cheat Engine stopped, another one left alone), the `-Timeout` expiry that exits
 6 when no capture ever arrives, and autorun restore and removal,
 including both failed-restore branches — the backup deleted mid-run, and the backup intact while the

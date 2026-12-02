@@ -83,6 +83,10 @@ if ($Mode -eq 'attachfailed') {
 } elseif ($Mode -eq 'nothing') {
   # Attaches fine but never writes a capture: the runner has to time out.
   Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=4242','openProcess ok=True opened=True','opened process id=4242') -Encoding ASCII
+} elseif ($Mode -eq 'reallog') {
+  # Writes a committed capture as its own, so the run's judgement of it can pass.
+  Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=4242','openProcess ok=True opened=True','opened process id=4242') -Encoding ASCII
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'real.log') -Destination $log -Force
 } else {
   # Delete the runner's autorun backup before the run can finish, so the restore that
   # follows has nothing to put back. Done first: no race with the runner's kill.
@@ -158,6 +162,11 @@ try {
   Check 'run.txt records the target command line' ($null -ne (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'target command line')) ''
   $hashes1 = Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'script hashes'
   Check 'run.txt records the hashes of the driver and its scripts' (($hashes1 -match 'preflight_driver\.lua') -and ($hashes1 -match 'UEInfoScanner\.LUA') -and ($hashes1 -match 'UEInfoStructureDissect\.LUA') -and ($hashes1 -match 'UEAPIPreflightSelfTest\.LUA')) $hashes1
+  # The stub capture is only the word done, so the verifier must refuse it; what matters here is
+  # that the run judged its own capture and said so, not that a stub looks like a real one.
+  $verdict1 = Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'capture verdict'
+  Check 'run.txt records a capture verdict' ($verdict1 -like 'fail:*') $verdict1
+  Check 'the run reports the verdict it recorded' (($r1.Output -match 'capture verdict: FAIL') -and ($r1.Output -match 'the capture has every required section')) ''
   if ($serviceLive) {
     Check 'warning: possible false allow printed on a pass' ($r1.Output -match 'WARNING: possible false allow') ''
     Check 'warning: the machine-wide note is not repeated' (-not ($r1.Output -match 'note: ')) ''
@@ -293,6 +302,7 @@ try {
   Check 'timeout: capture unfinished' ($r7.Output -match 'capture finished=False') ''
   Check 'timeout: run.txt records exit 6' ((Get-RecordValue -Path (Join-Path $out7 'run.txt') -Key 'exit code') -eq '6') (Get-RecordValue -Path (Join-Path $out7 'run.txt') -Key 'exit code')
   Check 'timeout: no capture written' (-not (Get-ChildItem -LiteralPath $out7 -Filter 'run-capture-*.txt' -ErrorAction SilentlyContinue)) ''
+  Check 'timeout: the verdict says there was nothing to judge' ((Get-RecordValue -Path (Join-Path $out7 'run.txt') -Key 'capture verdict') -eq 'not judged (no capture finished)') (Get-RecordValue -Path (Join-Path $out7 'run.txt') -Key 'capture verdict')
   Check 'timeout: the copy this run installed is removed' (-not (Test-Path -LiteralPath $ce7.Autorun)) ''
   Stop-Process -Id $slowId -Force -ErrorAction SilentlyContinue
 
@@ -337,6 +347,24 @@ try {
   Check 'autorun already present: the file is left exactly as it was' ((Get-Content -LiteralPath $ce10.Autorun -Raw).TrimEnd() -eq $sentinel) ((Get-Content -LiteralPath $ce10.Autorun -Raw).TrimEnd())
   Check 'autorun already present: no capture written' (-not (Get-ChildItem -LiteralPath $out10 -Filter 'run-capture-*.txt' -ErrorAction SilentlyContinue)) ''
   Stop-Process -Id $leftId -Force -ErrorAction SilentlyContinue
+
+  # --- 11. a capture the verifier accepts -----------------------------------
+  # The stub writes the committed 7.7 log as its capture, so the run judges the same kind of
+  # output a real run produces; the verdict it records has to be a pass.
+  $out11 = Join-Path $sandbox 'out11'
+  $ce11 = New-StubCheatEngine -Name 'ce11' -Mode 'reallog' -OutDir $out11
+  $logs = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) 'logs'
+  Copy-Item -LiteralPath (Join-Path $logs '7.7.0.10621-2026-12-02.log') -Destination (Join-Path $ce11.Dir 'real.log')
+  $goodId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 3
+  $r11 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce11.Exe, '-OutDir', $out11, '-Wait', '30')
+  Check 'verdict: exit 0 on a finished run' ($r11.Code -eq 0) "exit=$($r11.Code)"
+  $verdict11 = Get-RecordValue -Path (Join-Path $out11 'run.txt') -Key 'capture verdict'
+  Check 'verdict: run.txt records a pass' ($verdict11 -like 'pass (*checks)') $verdict11
+  Check 'verdict: the run reports the pass' ($r11.Output -match 'capture verdict: pass \(\d+ checks\)') ''
+  $capture11 = Join-Path $out11 ("run-capture-unknown-$targetTag.txt")
+  Check 'verdict: the capture it judged is the committed log' ((Test-Path -LiteralPath $capture11) -and ((Get-Content -LiteralPath $capture11 -Raw) -match '_VERSION=Lua') -and ((Get-Content -LiteralPath $capture11 -Raw) -match '\bdone\b')) ''
+  Stop-Process -Id $goodId -Force -ErrorAction SilentlyContinue
 }
 finally {
   Stop-Tracked

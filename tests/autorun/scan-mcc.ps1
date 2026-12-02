@@ -135,6 +135,37 @@ function Get-ScriptHashes {
   return ($parts -join '; ')
 }
 
+# Judge a finished capture with tests/verify-capture.js and return the one-line verdict for the
+# run record. Nothing here changes the exit code: the capture is judged, not gated.
+function Invoke-CaptureVerifier {
+  param([string]$CapturePath)
+  $verifier = Join-Path $repo 'tests\verify-capture.js'
+  if (-not (Test-Path -LiteralPath $verifier)) { return 'not checked (tests/verify-capture.js is missing)' }
+  $js = $null
+  foreach ($name in @('node', 'bun')) {
+    $found = Get-Command $name -ErrorAction SilentlyContinue
+    if ($found) { $js = $found.Source; break }
+  }
+  if (-not $js) { return 'not checked (no node or bun on PATH)' }
+  try {
+    $text = (& $js $verifier --capture $CapturePath 2>&1 | Out-String)
+    $code = $LASTEXITCODE
+  } catch {
+    return "not checked ($($_.Exception.Message))"
+  }
+  $checks = [regex]::Match($text, '(\d+) checks passed').Groups[1].Value
+  if ($code -eq 0) {
+    $verdict = "pass ($checks checks)"
+    Write-Host "capture verdict: $verdict"
+    return $verdict
+  }
+  $why = (($text -split "`r?`n") | Where-Object { $_ -match '^FAIL ' }) -join ' | '
+  if (-not $why) { $why = "the verifier exited $code" }
+  Write-Host "capture verdict: FAIL"
+  Write-Host "  $why"
+  return "fail: $why"
+}
+
 # Names of this process's ancestors, nearest first. Stops where the chain breaks: a
 # launcher that has already exited leaves a parent id that no longer resolves.
 function Get-ProcessAncestry {
@@ -504,7 +535,14 @@ if ($restoreFailed) {
 # The record carries the final exit code, so it is written once that is settled and
 # before the logs are echoed: it survives even if printing them fails.
 $exitCode = Get-RunExitCode -RestoreFailed $restoreFailed -Finished $finished
+$record['capture verdict'] = 'not judged (no capture finished)'
 Write-RunRecord -Code $exitCode | Out-Null
+# The verifier reads the record beside the capture, so it judges the same run.txt this run
+# leaves behind; the record is written again with what it said.
+if ($finished -and (Test-Path -LiteralPath $capture)) {
+  $record['capture verdict'] = Invoke-CaptureVerifier -CapturePath $capture
+  Write-RunRecord -Code $exitCode | Out-Null
+}
 
 # --- 4. logs -----------------------------------------------------------------
 Write-Host "== 4. attach log ($attach)"
