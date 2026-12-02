@@ -106,6 +106,13 @@ process's children: a Cheat Engine window you already have open with your own ta
 alone. If `-Force` replaced an autorun file that was already there, that file is copied into the
 run folder first and put back afterwards (the backup path is printed, in case a run is cut short
 before the restore).
+If a run is killed between installing that copy and putting the file back, the run folder's
+`autorun-backup-*.lua` is the only copy of what was there. The next run that finds the file already
+present says so and names the way back: `-Recover` copies the newest backup in `-OutDir` over Cheat
+Engine's autorun file without starting anything or needing the game, and exits 0 — saying
+`already in place` when the file already matches and `nothing to recover` when the folder holds no
+backup — or 7 when the copy fails and the file is left changed. It writes no `run.txt`, so the
+record of the run that failed survives it.
 
 It refuses to attach unless three things hold **for the process being opened**: the command line has
 `-no-eac`; its module list was actually read and shows no `EasyAntiCheat` module; and no

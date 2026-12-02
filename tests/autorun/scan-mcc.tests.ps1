@@ -452,6 +452,43 @@ try {
   Check 'other build: the console still lists every failure' ($r14.Output -match '  FAIL 5\.4\.1: 3 present rows') ''
   Check 'other build: both lines are printed' (($r14.Output -match 'capture verdict: pass \(\d+ checks\)') -and ($r14.Output -match 'claims verdict: FAIL')) ''
   Stop-Process -Id $otherId -Force -ErrorAction SilentlyContinue
+
+  # --- 15. recovery from a run that died before restoring ---------------------
+  # The displaced case: Cheat Engine's folder holds this tool's file and only the run folder's backup
+  # has what was there. -Recover is the way back, and it must need neither the game nor a run.
+  $out15 = Join-Path $sandbox 'out15'
+  New-Item -ItemType Directory -Force -Path $out15 | Out-Null
+  $ce15 = New-StubCheatEngine -Name 'ce15' -Mode 'done' -OutDir $out15
+  $sentinel15 = '-- sentinel: the autorun file this machine had before the interrupted run'
+  Set-Content -LiteralPath $ce15.Autorun -Value $sentinel15 -Encoding ASCII
+  $backup15 = Join-Path $out15 'autorun-backup-20260101-000000.lua'
+  Copy-Item -LiteralPath $ce15.Autorun -Destination $backup15 -Force
+  Set-Content -LiteralPath $ce15.Autorun -Value '-- this run installed this and never put it back' -Encoding ASCII
+
+  # Without -Recover the refusal has to say the file may be a casualty, not just that it exists.
+  $casualtyId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 3
+  $r15a = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce15.Exe, '-OutDir', $out15, '-Wait', '30')
+  Check 'interrupted run: the refusal still exits 5' ($r15a.Code -eq 5) "exit=$($r15a.Code)"
+  Check 'interrupted run: it points at -Recover' ($r15a.Output -match 'Re-run with -Recover') $r15a.Output
+  Check 'interrupted run: it names the backup that holds the file' ($r15a.Output -match 'autorun-backup-20260101-000000\.lua') $r15a.Output
+  Stop-Process -Id $casualtyId -Force -ErrorAction SilentlyContinue
+
+  $r15b = Invoke-Runner -Arguments @('-Recover', '-CheatEngine', $ce15.Exe, '-OutDir', $out15)
+  Check 'recover: exit 0' ($r15b.Code -eq 0) "exit=$($r15b.Code)"
+  Check 'recover: the displaced file is back, byte for byte' ((Get-Content -LiteralPath $ce15.Autorun -Raw).TrimEnd() -eq $sentinel15) (Get-Content -LiteralPath $ce15.Autorun -Raw)
+  Check 'recover: it says where the copy came from' (($r15b.Output -match 'recovered') -and ($r15b.Output -match 'autorun-backup-20260101-000000\.lua')) $r15b.Output
+  Check 'recover: no Cheat Engine was started' (-not ($r15b.Output -match 'waiting up to')) ''
+
+  # Doing it again is not an error and changes nothing.
+  $r15c = Invoke-Runner -Arguments @('-Recover', '-CheatEngine', $ce15.Exe, '-OutDir', $out15)
+  Check 'recover: a second run finds it already in place' (($r15c.Code -eq 0) -and ($r15c.Output -match 'already in place')) $r15c.Output
+
+  # A folder with no backup says so rather than guessing: nothing shows anything was displaced.
+  $empty15 = Join-Path $sandbox 'out15-empty'
+  New-Item -ItemType Directory -Force -Path $empty15 | Out-Null
+  $r15d = Invoke-Runner -Arguments @('-Recover', '-CheatEngine', $ce15.Exe, '-OutDir', $empty15)
+  Check 'recover: no backup is nothing to recover, not a failure' (($r15d.Code -eq 0) -and ($r15d.Output -match 'nothing to recover')) $r15d.Output
 } finally {
   Stop-Tracked
   Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue

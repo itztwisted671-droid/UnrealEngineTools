@@ -16,6 +16,7 @@
     ... -Target foo.exe -CheatEngine 'C:\path\to\cheatengine-x86_64.exe'
     ... -Wait 180        wait for the game instead of exiting 2 straight away
     ... -Timeout 120     cap the wait for the capture (default 600 seconds)
+    ... -Recover         put back an autorun file an interrupted run left displaced, then exit
 
   The run ends with two judgements of the capture it produced, both printed and recorded and
   neither changing the exit code: capture verdict (the sections the doc needs, the hashes this run
@@ -31,7 +32,8 @@ param(
   [int]$Timeout = 600,
   [switch]$DryRun,
   [switch]$ConfigureOnly,
-  [switch]$Force
+  [switch]$Force,
+  [switch]$Recover
 )
 
 $ErrorActionPreference = 'Continue'
@@ -104,6 +106,18 @@ function Restore-AutorunCopy {
     if (Test-Path -LiteralPath $Path) { return 'NOT REMOVED: the installed copy is still there' }
   }
   return 'removed the copy this run installed'
+}
+
+# The newest backup a run left in its folder: after a run is cut short between installing its copy
+# and restoring, this is the only copy of the file that was there. Absent when no run displaced
+# anything, or when none of them was forced onto an existing file.
+function Get-LatestAutorunBackup {
+  param([string]$Dir)
+  if (-not $Dir -or -not (Test-Path -LiteralPath $Dir)) { return $null }
+  $found = @(Get-ChildItem -LiteralPath $Dir -Filter 'autorun-backup-*.lua' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending)
+  if ($found.Count -eq 0) { return $null }
+  return $found[0].FullName
 }
 
 function Get-FileVersionString {
@@ -277,6 +291,44 @@ if ($ce) {
   $record['cheat engine sha256']  = Get-FileSha256 -Path $ce
 }
 $ceTag = ConvertTo-Tag -Value $record['cheat engine version']
+
+# -Recover is the way back from a run that died between installing its autorun copy and restoring it:
+# Cheat Engine's folder holds this tool's file and the run folder's backup is the only copy of what
+# was there. It needs no game, no capture and no record, and it starts nothing.
+if ($Recover) {
+  Write-Host "== recover: put back an autorun file an interrupted run left displaced"
+  if (-not $ce) {
+    Write-Host "Cheat Engine not found, so its autorun folder is unknown: install it, or pass -CheatEngine <path to cheatengine-x86_64.exe>."
+    exit 4
+  }
+  $backup = Get-LatestAutorunBackup -Dir $OutDir
+  if (-not $backup) {
+    Write-Host "nothing to recover: no autorun-backup-*.lua in $OutDir"
+    exit 0
+  }
+  $autorunDir = Split-Path -Parent $autorun
+  if (-not (Test-Path -LiteralPath $autorunDir)) {
+    Write-Host "REFUSING: there is no autorun folder at $autorunDir; the backup is untouched at $backup"
+    exit 7
+  }
+  $backupHash = Get-FileSha256 -Path $backup
+  $currentHash = Get-FileSha256 -Path $autorun
+  if ($currentHash -and $backupHash -and ($currentHash -eq $backupHash)) {
+    Write-Host "already in place: $autorun matches $backup; nothing written"
+    exit 0
+  }
+  $recovered = Restore-AutorunCopy -Backup $backup -Path $autorun -HadOriginal $true
+  Write-Host ("autorun: " + $recovered)
+  if ($recovered -like 'NOT*') {
+    Write-Host "AUTORUN FILE LEFT CHANGED: $recovered"
+    Write-Host "Backup: $backup"
+    exit 7
+  }
+  Write-Host "recovered $autorun from $backup"
+  Write-Host ("  was: " + $(if ($currentHash) { $currentHash } else { '(no file there)' }))
+  Write-Host ("  now: " + $backupHash)
+  exit 0
+}
 
 $repoLuaPath = $repo.Replace('\', '/') + '/'
 $attachLua   = $attach.Replace('\', '/')
@@ -500,6 +552,13 @@ if (-not (Test-Path -LiteralPath $autorunDir)) {
 }
 if ((Test-Path -LiteralPath $autorun) -and -not $Force) {
   Write-Host "REFUSING: $autorun already exists (another run, or a leftover copy). Re-run with -Force."
+  # A backup this folder holds that the installed file does not match is what a run cut short before
+  # its restore looks like afterwards, so name the way back instead of only refusing.
+  $leftover = Get-LatestAutorunBackup -Dir $OutDir
+  if ($leftover -and ((Get-FileSha256 -Path $leftover) -ne (Get-FileSha256 -Path $autorun))) {
+    Write-Host "an earlier run may have died before it could put the file back: $leftover holds what was there."
+    Write-Host "Re-run with -Recover to put that copy back before anything else."
+  }
   exit (Write-RunRecord -Code 5)
 }
 
@@ -562,6 +621,7 @@ if ($restoreFailed) {
   Write-Host "$autorun was written by this run and its previous contents were not put back."
   Write-Host "$(if ($autorunBackup) { "Backup: $autorunBackup" } else { 'No backup was made.' })"
   Write-Host "Check that file before trusting Cheat Engine's autorun folder again. Exiting 7."
+  Write-Host ("To put the backup back instead of editing by hand: -Recover -OutDir '{0}' -CheatEngine '{1}'" -f $OutDir, $ce)
   Write-Host "###############################################################"
 }
 
