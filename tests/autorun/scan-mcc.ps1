@@ -114,6 +114,21 @@ function Get-FileSha256 {
   try { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() } catch { return $null }
 }
 
+# Names of this process's ancestors, nearest first. Stops where the chain breaks: a
+# launcher that has already exited leaves a parent id that no longer resolves.
+function Get-ProcessAncestry {
+  param([int]$ProcessId, [int]$Depth = 8)
+  $names = @()
+  $id = $ProcessId
+  for ($i = 0; $i -lt $Depth -and $id; $i++) {
+    $p = Get-CimInstance Win32_Process -Filter "ProcessId = $id" -ErrorAction SilentlyContinue
+    if (-not $p) { break }
+    if ($i -gt 0) { $names += $p.Name }
+    $id = $p.ParentProcessId
+  }
+  return $names
+}
+
 # Keep a version usable in a file name. Prefer the leading dotted number: file
 # versions can carry a build suffix ('10.0.26100.10012 (WinBuild.160101.0800)').
 function ConvertTo-Tag {
@@ -143,6 +158,7 @@ $record = [ordered]@{
   'target command line'  = $null
   'module list readable' = $null
   'EasyAntiCheat loaded' = $null
+  'EasyAntiCheat launcher' = $null
   'EasyAntiCheat service' = $null
   'capture'              = '(not written: the run stopped before configuring)'
   'attach log'           = $attach
@@ -273,28 +289,38 @@ if (-not $game) {
     $record['EasyAntiCheat loaded'] = 'unknown (module list unreadable)'
   }
 
-  # EOS ships anti-cheat as a driver with a service, so the in-process module list can
-  # come back clean while anti-cheat is live; the service is part of the decision.
-  $eacService = Get-Service -Name 'EasyAntiCheat*' -ErrorAction SilentlyContinue | Select-Object -First 1
-  $eacServiceLive = $false
-  if ($eacService) {
-    $record['EasyAntiCheat service'] = "$($eacService.Name) = $($eacService.Status)"
-    if ($eacService.Status -ne 'Stopped') { $eacServiceLive = $true }
-  } else {
-    $record['EasyAntiCheat service'] = 'not installed'
+  # Anti-cheat is live for *this* process when it launched the process or sits inside it.
+  # An EAC service running somewhere on the machine protects nothing by itself: it can be
+  # left over from another game, so it is recorded and printed but never blocks a run.
+  $eacLaunchers = @()
+  foreach ($ancestorName in (Get-ProcessAncestry -ProcessId $game.Id)) {
+    if ($ancestorName -match '^(EasyAntiCheat|start_protected_game)') { $eacLaunchers += $ancestorName }
   }
-  if ($eacServiceLive) { Write-Host "EASY ANTI-CHEAT SERVICE LIVE: $($eacService.Name) = $($eacService.Status)" }
+  if ($eacLaunchers.Count -gt 0) {
+    Write-Host "EASY ANTI-CHEAT LAUNCHED THIS PROCESS: $($eacLaunchers -join ', ')"
+    $record['EasyAntiCheat launcher'] = "yes ($($eacLaunchers -join ', ') in ancestry)"
+  } else {
+    $record['EasyAntiCheat launcher'] = 'none in ancestry'
+  }
 
-  # The process only counts as anti-cheat-free when the flag is present, the module list
-  # was actually read and showed no EAC module, and no EAC service is live; the flag
-  # alone has been observed with EAC still live.
-  $clean = $cmdline -and ($cmdline -match '-no-?eac') -and (-not $eacModule) -and $modulesReadable -and (-not $eacServiceLive)
+  $eacService = Get-Service -Name 'EasyAntiCheat*' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($eacService) {
+    $record['EasyAntiCheat service'] = "$($eacService.Name) = $($eacService.Status) (machine-wide; not a refusal condition)"
+    Write-Host "note: $($eacService.Name) service is $($eacService.Status) on this machine; that alone does not refuse this run"
+  } else {
+    $record['EasyAntiCheat service'] = 'not installed (machine-wide; not a refusal condition)'
+  }
+
+  # Anti-cheat-free means, for this process: the flag is present, the module list was
+  # actually read and showed no EAC module, and no EAC launcher is in its ancestry. The
+  # flag alone has been observed with EAC still live, which is why it is not used alone.
+  $clean = $cmdline -and ($cmdline -match '-no-?eac') -and $modulesReadable -and (-not $eacModule) -and ($eacLaunchers.Count -eq 0)
   if (-not $clean) {
     if (-not $modulesReadable) {
-      Write-Host "REFUSING: the module list could not be read, so anti-cheat state cannot be verified."
+      Write-Host "REFUSING: the module list could not be read, so anti-cheat state cannot be verified for this process."
     }
-    if ($eacServiceLive) {
-      Write-Host "REFUSING: the EasyAntiCheat service is $($eacService.Status), so anti-cheat is live."
+    if ($eacLaunchers.Count -gt 0) {
+      Write-Host "REFUSING: this process was launched by $($eacLaunchers -join ', '), so anti-cheat is protecting it."
     }
     Write-Host "REFUSING: this process is not verifiably anti-cheat-free. Attaching can get the account banned."
     Write-Host "Relaunch the game from its anti-cheat-disabled entry, then run this again."

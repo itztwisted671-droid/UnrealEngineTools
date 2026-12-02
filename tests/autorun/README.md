@@ -90,12 +90,19 @@ alone. If `-Force` replaced an autorun file that was already there, that file is
 run folder first and put back afterwards (the backup path is printed, in case a run is cut short
 before the restore).
 
-It refuses to attach unless three things hold: the command line has `-no-eac`; the module list was
-actually read — an empty list counts as unreadable, not clean, and shows no `EasyAntiCheat` module;
-and no `EasyAntiCheat*` service is live. The flag alone has been seen with anti-cheat still live,
-the module list only reads when elevated, and EOS ships anti-cheat as a driver whose module need not
-appear in the game process, so the service has to be part of the decision too. All three findings,
-including the service state, are written to `run.txt`. Flags: `-DryRun` prints the configured lines and writes nothing,
+It refuses to attach unless three things hold **for the process being opened**: the command line has
+`-no-eac`; its module list was actually read and shows no `EasyAntiCheat` module; and no
+`EasyAntiCheat*` or `start_protected_game` process is in its ancestry. The flag alone has been seen
+with anti-cheat still live, an empty module list counts as unreadable rather than clean (for a
+process out of reach, `Get-Process` returns no exception and no entries), and a process started by
+EAC's own launcher is protected whatever its command line says. A launcher that has already exited
+leaves no ancestry to walk — as happens when `mcclauncher.exe` starts the game and quits — so that
+last check is one signal rather than proof.
+
+An `EasyAntiCheat*` service running anywhere on the machine does **not** refuse a run: it can be left
+over from another game and protects nothing on its own. Its state is still written to `run.txt`, and
+the console prints it as a note, but only evidence tied to the target process blocks. `-Force`
+overrides every refusal. Flags: `-DryRun` prints the configured lines and writes nothing,
 `-ConfigureOnly` writes them without launching Cheat Engine, `-Force` overrides the refusals,
 `-Wait <seconds>` polls for the target instead of exiting 2 at once (default 0, so a run still fails
 fast unless asked otherwise; dry runs and configure-only runs never wait).
