@@ -160,6 +160,7 @@ $record = [ordered]@{
   'EasyAntiCheat loaded' = $null
   'EasyAntiCheat launcher' = $null
   'EasyAntiCheat service' = $null
+  'EasyAntiCheat warning' = $null
   'capture'              = '(not written: the run stopped before configuring)'
   'attach log'           = $attach
   'exit code'            = $null
@@ -304,8 +305,10 @@ if (-not $game) {
   }
 
   $eacService = Get-Service -Name 'EasyAntiCheat*' -ErrorAction SilentlyContinue | Select-Object -First 1
+  $eacServiceLive = $false
   if ($eacService) {
     $record['EasyAntiCheat service'] = "$($eacService.Name) = $($eacService.Status) (machine-wide; not a refusal condition)"
+    if ($eacService.Status -ne 'Stopped') { $eacServiceLive = $true }
     Write-Host "note: $($eacService.Name) service is $($eacService.Status) on this machine; that alone does not refuse this run"
   } else {
     $record['EasyAntiCheat service'] = 'not installed (machine-wide; not a refusal condition)'
@@ -315,6 +318,22 @@ if (-not $game) {
   # actually read and showed no EAC module, and no EAC launcher is in its ancestry. The
   # flag alone has been observed with EAC still live, which is why it is not used alone.
   $clean = $cmdline -and ($cmdline -match '-no-?eac') -and $modulesReadable -and (-not $eacModule) -and ($eacLaunchers.Count -eq 0)
+
+  # A pass while the EAC service is live can be a false allow: the flag and a quiet module
+  # list can both hold while anti-cheat is still running. Say so loudly, but do not refuse;
+  # -Force is the only override and a warning must not become a second, hidden gate.
+  if ($clean -and $eacServiceLive) {
+    $eacProc = Get-Process -Name 'EasyAntiCheat_EOS' -ErrorAction SilentlyContinue | Select-Object -First 1
+    $where = if ($eacProc) { "$($eacService.Name) = $($eacService.Status), EasyAntiCheat_EOS.exe pid $($eacProc.Id)" } else { "$($eacService.Name) = $($eacService.Status)" }
+    $record['EasyAntiCheat warning'] = "possible false allow: $where while this process passed every check"
+    Write-Host "WARNING: possible false allow. $where, yet this process has -no-eac and no EasyAntiCheat module."
+    Write-Host "         The allow is not proof: confirm the game came from the anti-cheat-disabled entry before trusting this run."
+  } elseif ($clean) {
+    $record['EasyAntiCheat warning'] = 'none'
+  } else {
+    $record['EasyAntiCheat warning'] = 'not evaluated (the run is refused)'
+  }
+
   if (-not $clean) {
     if (-not $modulesReadable) {
       Write-Host "REFUSING: the module list could not be read, so anti-cheat state cannot be verified for this process."

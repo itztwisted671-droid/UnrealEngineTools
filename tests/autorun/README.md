@@ -102,7 +102,15 @@ last check is one signal rather than proof.
 An `EasyAntiCheat*` service running anywhere on the machine does **not** refuse a run: it can be left
 over from another game and protects nothing on its own. Its state is still written to `run.txt`, and
 the console prints it as a note, but only evidence tied to the target process blocks. `-Force`
-overrides every refusal. Flags: `-DryRun` prints the configured lines and writes nothing,
+overrides every refusal.
+
+One combination is neither a clean pass nor a refusal: `-no-eac` on the command line, no
+`EasyAntiCheat` module, no EAC launcher in the ancestry, **and** an `EasyAntiCheat*` service still
+running. The run proceeds, because none of the per-process evidence says this game is protected, but
+the console prints `WARNING: possible false allow` and `run.txt` records
+`EasyAntiCheat warning: possible false allow: …` with the service state and `EasyAntiCheat_EOS.exe`
+pid when that process exists. A pass in that state is not proof that anti-cheat is off — check which
+entry you launched. Flags: `-DryRun` prints the configured lines and writes nothing,
 `-ConfigureOnly` writes them without launching Cheat Engine, `-Force` overrides the refusals,
 `-Wait <seconds>` polls for the target instead of exiting 2 at once (default 0, so a run still fails
 fast unless asked otherwise; dry runs and configure-only runs never wait).
