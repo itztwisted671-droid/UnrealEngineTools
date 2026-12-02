@@ -39,6 +39,26 @@ not been exercised on a game process; `tests/syntax.js` parses it, nothing more.
    or `Table → Lua Engine`.
 3. Commit the attach log and the capture together with `script-hashes.txt`.
 
+### One command
+
+`scan-mcc.ps1` does steps 1 and 2 by itself: it writes configured copies of both scripts, installs
+the wrapper in Cheat Engine's `autorun` folder, waits for the capture to say `done`, removes the
+autorun copy and prints both logs.
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File tests/autorun/scan-mcc.ps1
+
+The script keeps no machine-specific paths. It derives the repo root from its own location, so it
+only works from inside `tests/autorun`, and it looks for Cheat Engine in the usual install folders
+(or takes `-CheatEngine <path>`). Configured copies and the two logs go to
+`%TEMP%\ue-preflight` (`-OutDir` to change it), so a run leaves the working tree clean.
+
+It refuses to attach unless the process command line has `-no-eac` **and** no `EasyAntiCheat`
+module is loaded: the flag alone has been seen with anti-cheat still live, and the module list
+only reads when elevated. Flags: `-DryRun` prints the configured lines and writes nothing,
+`-ConfigureOnly` writes them without launching Cheat Engine, `-Force` overrides the refusals.
+Exit codes: 2 game missing or scripts missing, 3 not verifiably anti-cheat-free, 4 no Cheat Engine
+or no `autorun` folder, 5 `autorun` copy already present, 6 the run ended without `done`.
+
 ## Hashes and the archived logs
 
 `script-hashes.txt` lists the sha256 of the three scripts the driver loads; regenerate it after
