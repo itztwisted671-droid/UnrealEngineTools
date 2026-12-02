@@ -213,3 +213,65 @@ Cheat Engine: 7.7.0.10621
   note: DoNotAutoExpand is set best-effort by UEInfoStructureDissect.LUA and is not checked: it is a property, and a build that accepts any property name cannot confirm it
 ```
 
+
+### 5.5 Measured: Cheat Engine 7.5.0.7721
+
+Run through CE's `autorun` folder on a copy of the portable 7.5.0.7721 build, with `print` and `messageDialog` captured to a file, the three scripts taken from this branch, and the same driver shape as the 7.7 record. This is the build that lacks every API the scripts need, so it is the measured form of the 5.1 notes and of section 4's `MISSING` rows.
+
+```
+ce=7.51
+_VERSION=Lua 5.3
+[print] This Cheat Engine build is missing: enumSectionsOfModule. Update Cheat Engine to the latest build and reload the script.
+[messageDialog] This Cheat Engine build is missing: enumSectionsOfModule. Update Cheat Engine to the latest build and reload the script.	1	2
+scanner load ok=nil err=nil
+type CheckUEAPIStatus=function: 000000000F760BE0 type CheckUEAPIPreflight=function: 000000000F75FD30
+dialogs after scanner load=1
+raw globals:
+  enumSectionsOfModule               nil
+  registerStructureDissectOverride2  nil
+  getElementByOffsetExact            nil
+  DoNotAutoExpand                    nil
+statuses:
+  enumSectionsOfModule               missing
+  registerStructureDissectOverride2  missing
+  getElementByOffsetExact            missing
+  DoNotAutoExpand                    unknown
+scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModule. Update Cheat Engine to the latest build and reload the script.
+dissect load ok=nil err=nil
+dialogs after dissect load=1
+dissect guard -> false / This Cheat Engine build is missing: registerStructureDissectOverride2, getElementByOffsetExact. Update Cheat Engine to the latest build and reload the script.
+dissect registration:
+[messageDialog] This Cheat Engine build is missing: registerStructureDissectOverride2, getElementByOffsetExact. Update Cheat Engine to the latest build and reload the script.	1	2
+  call ok=true returned=nil / This Cheat Engine build is missing: registerStructureDissectOverride2, getElementByOffsetExact. Update Cheat Engine to the latest build and reload the script.
+  dialogs after registration attempt=2
+self-test:
+[print] UE API pre-flight self-test
+[print] Cheat Engine: 7.5.0.7721
+[print] 
+[print]   enumSectionsOfModule             MISSING
+[print]   registerStructureDissectOverride2 MISSING
+[print]   getElementByOffsetExact          MISSING
+[print]   control: unknown names raise     NOT CONFIRMED
+[print] 
+[print]   UEInfoScanner guard: reports missing enumSectionsOfModule
+[print]   UEInfoStructureDissect guard: reports missing registerStructureDissectOverride2, getElementByOffsetExact
+[print]   note: the control failed, so the member rows rest on nil answers rather than the object refusing unknown names
+[print]   note: DoNotAutoExpand is set best-effort by UEInfoStructureDissect.LUA and is not checked: it is a property, and a build that accepts any property name cannot confirm it
+self-test ok=true err=nil
+dialogs total=2
+element write control:
+  createStructure ok=true type=userdata
+  addElement ok=true type=userdata
+  write bogus name ok=true err=nil
+  write DoNotAutoExpand ok=true err=nil
+done
+```
+
+Reading it:
+
+- Both guards refuse on this build and name only what their caller needs: the scanner asks for `enumSectionsOfModule`, the dissect guard for `registerStructureDissectOverride2` and `getElementByOffsetExact`.
+- Two dialogs, at two different moments. `UEInfoScanner.LUA` raises one while it is being loaded, which is why the `[print]` line and the first `[messageDialog]` line appear before `scanner load`. `UEInfoStructureDissect.LUA` raises none at load — it only defines functions — and raises one when the script tries to register its callbacks, which is the second `[messageDialog]` line, so `dialogs after dissect load` stays at 1 and only the registration attempt brings it to 2. The trailing `1` and `2` on those lines are the `mtError` and `mbOK` arguments. Both were recorded instead of shown, so neither could block the run.
+- The self-test rows read three `MISSING`, and the control is `NOT CONFIRMED` for the reason 5.3 gives: on this build an unknown member reads back `nil` rather than raising, and the element accepts the invented property name (`write bogus name ok=true`), so a nil answer is the evidence the member rows rest on.
+- The `DoNotAutoExpand` advisory line is there and no row is, which is the change this file records. The property write itself still succeeds at the end of the log, and the invented-name write succeeding first means the probe could not have confirmed it either way.
+- `ce=7.51` is what `getCEVersion()` returns on this build; the self-test's own `Cheat Engine: 7.5.0.7721` comes from `getCheatEngineFileVersion`. The two function addresses on the `type CheckUEAPIStatus=` line differ between runs.
+- Nothing was registered or changed: the registration attempt returned `nil` plus the error text before touching CE state, and the control structure was destroyed.
