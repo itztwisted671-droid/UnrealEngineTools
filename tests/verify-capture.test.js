@@ -194,6 +194,11 @@ try {
   check('a bare mention of 5.5 does not move a literal', bareMention.code === 1, 'exit=' + bareMention.code);
   check('it looks for the literal in the section it is in', /FAIL 5\.4: its own block has dialogs total=2: not there/.test(bareMention.out), bareMention.out);
 
+  // A citation has to name a capture the verifier can find, not just look like one.
+  const unknownCitation = claims(rewritten('unknown-citation', '`dialogs total=2` (5.5)', '`dialogs total=2` (5.6)'));
+  check('a citation naming an unknown capture fails', unknownCitation.code === 1, 'exit=' + unknownCitation.code);
+  check('it says which citation it cannot resolve', /FAIL 5\.4: the citation names a capture the verifier knows: \(5\.6\) is neither 5\.4\.1 nor 5\.5/.test(unknownCitation.out), unknownCitation.out);
+
   // --- names are compared whole --------------------------------------------
   // 'enumSectionsOfModuleEx' used to satisfy the bullet's 'enumSectionsOfModule' by substring.
   const prefixName = claims(rewritten('prefix-name', 'scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModule. Update', 'scanner guard -> false / This Cheat Engine build is missing: enumSectionsOfModuleEx. Update'));
