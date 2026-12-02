@@ -191,10 +191,12 @@ record, or one made before that line existed, fails the provenance checks; `--se
 judges the sections and the hash file alone and says so in its output. Exit 0 when it passes, 1
 when it does not, 2 on bad usage.
 
-`--evidence` says the capture passed on the command line is the log 5.4.1 quotes: the file that
-section names is read out of it and compared with the capture, so a log pointed at under another name
-fails instead of passing as that evidence. Without it - a run judging a fresh capture - 5.4.1's
-bullets are a prediction for that capture and the output says which file they were applied to.
+With `--claims`, `--evidence` says the capture passed on the command line is the log 5.4.1 quotes: the
+file that section names is read out of it and compared with the capture, so a log pointed at under
+another name fails instead of passing as that evidence, and a 5.4.1 that names no log fails outright.
+Without it - a run judging a fresh capture - 5.4.1's bullets are a prediction for that capture and the
+output says which file they were applied to. A lone `--evidence` is a usage error: it asks a question
+only `--claims` puts, so refusing it beats ignoring it.
 
 `--claims` holds the bullets under 5.4, 5.4.1 and 5.5 to the captures they quote. 5.4's bullets are
 checked against the block they sit under (there is no log file for that older run), 5.4.1's against

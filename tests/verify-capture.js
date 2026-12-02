@@ -6,8 +6,9 @@
 //   * the run record beside the capture carries those same hashes, which is what ties the
 //     capture - driver included - to the scripts the file describes.
 // With --claims it also holds the bullets under 5.4, 5.4.1 and 5.5 to the capture each quotes, and
-// fails a claim rule that no bullet in them uses. --evidence says the capture being judged is the log
-// 5.4.1 quotes, so the file that section names is checked against it rather than assumed.
+// fails a claim rule that no bullet in them uses. --evidence (which needs --claims) says the capture
+// being judged is the log 5.4.1 quotes, so the file that section names is checked against it rather
+// than assumed.
 //
 //   node tests/verify-capture.js --capture logs/7.7.0.10621-2026-12-02.log --sections-only
 //   node tests/verify-capture.js --capture "%TEMP%\ue-preflight\run-capture-7.7-1.3528.txt"
@@ -49,7 +50,8 @@ function usage() {
   console.log('       --sections-only judge the sections and the hash file, not the capture\'s provenance');
   console.log('       --claims        hold the bullets under 5.4, 5.4.1 and 5.5 to the captures they quote, and');
   console.log('                       fail a claim rule that no bullet uses');
-  console.log('       --evidence      the capture is the log 5.4.1 quotes: fail if the doc names another file');
+  console.log('       --evidence      with --claims: the capture is the log 5.4.1 quotes, so a different');
+  console.log('                       file has to fail');
   console.log('       --doc, --hashes override PREFLIGHT_VERIFY.md and script-hashes.txt');
 }
 
@@ -517,6 +519,12 @@ function main(argv) {
       usage();
       return 2;
     }
+  }
+  // --evidence answers a question only --claims asks, so alone it is refused instead of ignored.
+  if (args.evidence && !args.claims) {
+    console.error('--evidence needs --claims: it says which file the claim bullets are judged against');
+    usage();
+    return 2;
   }
   if (!args.capture) {
     console.error('--capture is required');

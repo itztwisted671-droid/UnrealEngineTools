@@ -131,6 +131,18 @@ try {
   check('a capture under another name fails the evidence check', misnamed.status === 1, 'exit=' + misnamed.status + '\n' + misnamedOut);
   check('it says which file the doc names', /FAIL 5\.4\.1: the log it names is the one being judged: the doc names logs\/7\.7\.0\.10621-2026-12-02\.log, this is renamed-capture\.txt/.test(misnamedOut), misnamedOut);
 
+  // --evidence answers a question only --claims asks: alone it is refused, not silently ignored.
+  const loneEvidence = spawnSync(process.execPath, [VERIFIER, '--capture', LOG, '--sections-only', '--evidence'], { encoding: 'utf8' });
+  const loneOut = (loneEvidence.stdout || '') + (loneEvidence.stderr || '');
+  check('a lone --evidence is refused', loneEvidence.status === 2, 'exit=' + loneEvidence.status + '\n' + loneOut);
+  check('it says --evidence needs --claims', /--evidence needs --claims/.test(loneOut), loneOut);
+
+  // The other end of the evidence check: 5.4.1 that names no log has nothing to hold the claims to.
+  const unnamed = claims(rewritten('no-named-log', 'the log is `logs/7.7.0.10621-2026-12-02.log`, committed under the hashes in `tests/autorun/script-hashes.txt`', 'the log is the committed capture, under the hashes in `tests/autorun/script-hashes.txt`'));
+  check('a 5.4.1 that names no log fails', unnamed.code === 1, 'exit=' + unnamed.code);
+  check('that is the only check it breaks', (unnamed.out.match(/^FAIL /gm) || []).length === 1, (unnamed.out.match(/^FAIL .*/gm) || []).join(' | '));
+  check('it says the section names no log', /FAIL 5\.4\.1 names the log it quotes: no `\.\.\.log` literal under 5\.4\.1/.test(unnamed.out), unnamed.out);
+
   // 5.4 mentions `dialogs total=0` in a reading note too, so the anchor is the 5.4.1 sentence.
   const wrongDialogs = claims(rewritten('wrong-dialogs', '`dialogs total=0`. The zero in the block above', '`dialogs total=1`. The zero in the block above'));
   check('5.4.1: a rewritten dialogs claim fails', wrongDialogs.code === 1, 'exit=' + wrongDialogs.code);
