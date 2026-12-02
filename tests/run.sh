@@ -24,3 +24,10 @@ fi
 # the same parse lines a second time.
 "$run" syntax.js
 "$run" preflight.js --skip-parse
+# The runner's own checks drive scan-mcc.ps1 end to end with stand-in processes and
+# a stub Cheat Engine, so they need Windows PowerShell and nothing else.
+if command -v powershell.exe >/dev/null 2>&1; then
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File autorun/scan-mcc.tests.ps1
+else
+  echo "SKIP autorun/scan-mcc.tests.ps1: needs powershell.exe (Windows)"
+fi

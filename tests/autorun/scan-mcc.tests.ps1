@@ -1,0 +1,218 @@
+<#
+  End-to-end checks for scan-mcc.ps1 with no game and no real Cheat Engine.
+
+  Every case builds a sandbox under %TEMP%. A copy of Windows PowerShell stands in
+  for the game: its command line carries `-no-eac` (or not) and it just sleeps. A
+  .cmd stub stands in for cheatengine-x86_64.exe: it reads the capture path out of
+  the configured driver and writes the attach log and a capture, the way the Lua
+  files would. The runner's -OutDir is inside the sandbox too, so nothing outside
+  it is written and no real Cheat Engine is started.
+
+  Usage:
+    powershell -NoProfile -ExecutionPolicy Bypass -File tests/autorun/scan-mcc.tests.ps1
+    ... -Keep     leave the sandbox behind and print its path
+#>
+param([switch]$Keep)
+
+$ErrorActionPreference = 'Stop'
+
+$here   = $PSScriptRoot
+$runner = Join-Path $here 'scan-mcc.ps1'
+if (-not (Test-Path -LiteralPath $runner)) { Write-Host "MISSING: $runner"; exit 2 }
+
+$script:pass = 0
+$script:fail = 0
+$script:tracked = New-Object System.Collections.ArrayList
+
+function Check {
+  param([string]$Name, [bool]$Ok, [string]$Detail)
+  if ($Ok) { $script:pass++; Write-Host ("ok   " + $Name) }
+  else { $script:fail++; Write-Host ("FAIL " + $Name); if ($Detail) { Write-Host ("     " + $Detail) } }
+}
+
+function Start-StandIn {
+  param([string]$Exe, [switch]$AntiCheatDisabled)
+  $arg = '-NoProfile -Command "Start-Sleep -Seconds 120'
+  if ($AntiCheatDisabled) { $arg = $arg + ' # -no-eac' }
+  $arg = $arg + '"'
+  $p = Start-Process -FilePath $Exe -ArgumentList $arg -PassThru
+  [void]$script:tracked.Add($p.Id)
+  return $p.Id
+}
+
+function Stop-Tracked {
+  foreach ($procId in $script:tracked) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue }
+  $script:tracked.Clear()
+}
+
+function Get-VersionTag {
+  param([string]$Path)
+  $version = (Get-Item -LiteralPath $Path).VersionInfo.FileVersion
+  $m = [regex]::Match([string]$version, '^\d+(?:\.\d+)+')
+  if ($m.Success) { return $m.Value }
+  return 'unknown'
+}
+
+function Invoke-Runner {
+  param([string[]]$Arguments)
+  $text = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $runner @Arguments 2>&1 | Out-String)
+  return [pscustomobject]@{ Output = $text; Code = $LASTEXITCODE }
+}
+
+function Get-RecordValue {
+  param([string]$Path, [string]$Key)
+  if (-not (Test-Path -LiteralPath $Path)) { return $null }
+  $hit = Select-String -LiteralPath $Path -Pattern ('^' + [regex]::Escape($Key) + ':\s*(.*)$') | Select-Object -First 1
+  if ($hit) { return $hit.Matches[0].Groups[1].Value.Trim() }
+  return $null
+}
+
+# A .cmd named cheatengine-x86_64.exe, beside the autorun folder the runner installs into.
+function New-StubCheatEngine {
+  param([string]$Name, [string]$Mode, [string]$OutDir)   # done | attachfailed
+  $dir = Join-Path $sandbox $Name
+  New-Item -ItemType Directory -Force -Path (Join-Path $dir 'autorun') | Out-Null
+  $stub = @'
+param([string]$Mode, [string]$OutDir)
+$cfg = Join-Path $OutDir 'preflight_driver.configured.lua'
+if (-not (Test-Path -LiteralPath $cfg)) { Start-Sleep -Seconds 10; exit 1 }
+$log = (Select-String -LiteralPath $cfg -Pattern "local LOG\s+=\s+'([^']+)'").Matches[0].Groups[1].Value -replace '/', '\'
+$attach = Join-Path $OutDir 'run-attach.txt'
+if ($Mode -eq 'attachfailed') {
+  Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=nil','openProcess ok=False opened=False') -Encoding ASCII
+} else {
+  Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=4242','openProcess ok=True opened=True','opened process id=4242') -Encoding ASCII
+  Set-Content -LiteralPath $log -Value @('ce=STUB','done') -Encoding ASCII
+}
+Start-Sleep -Seconds 30
+'@
+  $stubPath = Join-Path $dir 'stub.ps1'
+  Set-Content -LiteralPath $stubPath -Value $stub -Encoding ASCII
+  $cmd = Join-Path $dir 'cheatengine-x86_64.cmd'
+  $lines = @(
+    '@echo off',
+    ('powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0stub.ps1" -Mode ' + $Mode + ' -OutDir "' + $OutDir + '"')
+  )
+  Set-Content -LiteralPath $cmd -Value ($lines -join "`r`n") -Encoding ASCII
+  return [pscustomobject]@{
+    Dir     = $dir
+    Exe     = $cmd
+    Autorun = (Join-Path $dir 'autorun\zz_run_on_game.lua')
+  }
+}
+
+$sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ('ue-preflight-selftest-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
+$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$targetName = 'MCC-Test-Shipping.exe'
+$target = Join-Path $sandbox $targetName
+Copy-Item -LiteralPath $ps -Destination $target
+$targetTag = Get-VersionTag -Path $target
+$service = Get-Service -Name 'EasyAntiCheat*' -ErrorAction SilentlyContinue | Select-Object -First 1
+$serviceLive = [bool]($service -and $service.Status -ne 'Stopped')
+Write-Host ("sandbox: " + $sandbox)
+Write-Host ("EAC service on this machine: " + $(if ($service) { "$($service.Name) = $($service.Status)" } else { 'not installed' }))
+
+try {
+  # --- 1. wait, warning, capture naming, autorun restore ----------------------
+  $out1 = Join-Path $sandbox 'out1'
+  $ce1 = New-StubCheatEngine -Name 'ce1' -Mode 'done' -OutDir $out1
+  $sentinel = '-- sentinel: this file was here before the run'
+  Set-Content -LiteralPath $ce1.Autorun -Value $sentinel -Encoding ASCII
+  # a real Cheat Engine the user might have open: the runner must not touch it
+  $decoy = Join-Path $sandbox 'cheatengine-x86_64.exe'
+  Copy-Item -LiteralPath $ps -Destination $decoy
+  $decoyId = Start-StandIn -Exe $decoy
+
+  $job = Start-Job -ScriptBlock {
+    param($exe)
+    Start-Sleep -Seconds 4
+    $p = Start-Process -FilePath $exe -ArgumentList '-NoProfile -Command "Start-Sleep -Seconds 120 # -no-eac"' -PassThru
+    $p.Id
+  } -ArgumentList $target
+  $r1 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce1.Exe, '-OutDir', $out1, '-Force', '-Wait', '30')
+  $standInId = Receive-Job -Wait -Job $job
+  if ($standInId) { [void]$script:tracked.Add([int]$standInId) }
+
+  Check 'wait: exit 0 once the target appears' ($r1.Code -eq 0) "exit=$($r1.Code)"
+  Check 'wait: reports when it appeared' ($r1.Output -match 'appeared after \d+s') ''
+  $capture1 = Join-Path $out1 ("run-capture-unknown-$targetTag.txt")
+  Check 'capture named after both builds' (Test-Path -LiteralPath $capture1) ((Get-ChildItem -LiteralPath $out1 | ForEach-Object { $_.Name }) -join ', ')
+  Check 'capture has the stub output' ((Test-Path -LiteralPath $capture1) -and ((Get-Content -LiteralPath $capture1 -Raw) -match 'done')) ''
+  Check 'run.txt records exit 0' ((Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'exit code') -eq '0') (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'exit code')
+  Check 'run.txt records the target pid' ((Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'target pid') -eq "$standInId") (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'target pid')
+  Check 'run.txt records the target command line' ($null -ne (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'target command line')) ''
+  if ($serviceLive) {
+    Check 'warning: possible false allow printed on a pass' ($r1.Output -match 'WARNING: possible false allow') ''
+    Check 'warning: the machine-wide note is not repeated' (-not ($r1.Output -match 'note: ')) ''
+    Check 'warning: run.txt records the false allow' ((Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'EasyAntiCheat warning') -like 'possible false allow*') (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'EasyAntiCheat warning')
+  } else {
+    Check 'warning: none recorded when no EAC service is live' ((Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'EasyAntiCheat warning') -eq 'none') (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'EasyAntiCheat warning')
+  }
+  Check 'autorun: the displaced file is back, byte for byte' ((Get-Content -LiteralPath $ce1.Autorun -Raw).TrimEnd() -eq $sentinel) (Get-Content -LiteralPath $ce1.Autorun -Raw)
+  $backups = @(Get-ChildItem -LiteralPath $out1 -Filter 'autorun-backup-*.lua' -ErrorAction SilentlyContinue)
+  Check 'autorun: the backup is kept in the run folder' (($backups.Count -eq 1) -and ((Get-Content -LiteralPath $backups[0].FullName -Raw).TrimEnd() -eq $sentinel)) ''
+  $killedId = $null
+  if ($r1.Output -match 'stopped Cheat Engine pid (\d+)') { $killedId = [int]$matches[1] }
+  Check 'stops the Cheat Engine it started' ($killedId -and -not (Get-Process -Id $killedId -ErrorAction SilentlyContinue)) "pid=$killedId"
+  Check 'leaves another Cheat Engine alone' ([bool](Get-Process -Id $decoyId -ErrorAction SilentlyContinue)) "decoy pid=$decoyId"
+
+  # Later cases look the target up by name, so nothing from this case may still be running.
+  Stop-Process -Id $standInId -Force -ErrorAction SilentlyContinue
+  Stop-Process -Id $decoyId -Force -ErrorAction SilentlyContinue
+  $script:tracked.Clear()
+  Start-Sleep -Seconds 1
+
+  # --- 2. wait timeout --------------------------------------------------------
+  $out2 = Join-Path $sandbox 'out2'
+  $ce2 = New-StubCheatEngine -Name 'ce2' -Mode 'done' -OutDir $out2
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  $r2 = Invoke-Runner -Arguments @('-Target', 'MCC-Absent.exe', '-CheatEngine', $ce2.Exe, '-OutDir', $out2, '-Wait', '4')
+  $watch.Stop()
+  Check 'wait timeout: exit 2' ($r2.Code -eq 2) "exit=$($r2.Code)"
+  Check 'wait timeout: waited about as long as asked' (($watch.Elapsed.TotalSeconds -ge 4) -and ($watch.Elapsed.TotalSeconds -lt 25)) ("{0:N1}s" -f $watch.Elapsed.TotalSeconds)
+  Check 'wait timeout: says nothing appeared' ($r2.Output -match 'nothing appeared in 4 s') ''
+  Check 'wait timeout: run.txt records exit 2' ((Get-RecordValue -Path (Join-Path $out2 'run.txt') -Key 'exit code') -eq '2') ''
+  Check 'wait timeout: no autorun copy installed' (-not (Test-Path -LiteralPath $ce2.Autorun)) ''
+  Check 'wait timeout: no capture written' (-not (Get-ChildItem -LiteralPath $out2 -Filter 'run-capture-*.txt' -ErrorAction SilentlyContinue)) ''
+
+  # --- 3. refusal without -no-eac --------------------------------------------
+  $out3 = Join-Path $sandbox 'out3'
+  $ce3 = New-StubCheatEngine -Name 'ce3' -Mode 'done' -OutDir $out3
+  Check 'refusal case starts with no stand-in running' (@(Get-Process -Name 'MCC-Test-Shipping' -ErrorAction SilentlyContinue).Count -eq 0) ''
+  $plainId = Start-StandIn -Exe $target
+  Start-Sleep -Seconds 3
+  $r3 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce3.Exe, '-OutDir', $out3)
+  Check 'refusal: exit 3 without -no-eac' ($r3.Code -eq 3) "exit=$($r3.Code)"
+  Check 'refusal: says why' ($r3.Output -match 'REFUSING') ''
+  Check 'refusal: run.txt records exit 3' ((Get-RecordValue -Path (Join-Path $out3 'run.txt') -Key 'exit code') -eq '3') ''
+  Check 'refusal: module list was read, no EAC module' ((Get-RecordValue -Path (Join-Path $out3 'run.txt') -Key 'EasyAntiCheat loaded') -eq 'no') (Get-RecordValue -Path (Join-Path $out3 'run.txt') -Key 'EasyAntiCheat loaded')
+  Check 'refusal: warning not evaluated' ((Get-RecordValue -Path (Join-Path $out3 'run.txt') -Key 'EasyAntiCheat warning') -like 'not evaluated*') ''
+  Check 'refusal: no autorun copy installed' (-not (Test-Path -LiteralPath $ce3.Autorun)) ''
+  Stop-Process -Id $plainId -Force -ErrorAction SilentlyContinue
+
+  # --- 4. attach failure, and the copy this run installed is removed ---------
+  $out4 = Join-Path $sandbox 'out4'
+  $ce4 = New-StubCheatEngine -Name 'ce4' -Mode 'attachfailed' -OutDir $out4
+  $aiId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 3
+  $r4 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce4.Exe, '-OutDir', $out4)
+  Check 'attach failure: exit 6' ($r4.Code -eq 6) "exit=$($r4.Code)"
+  Check 'attach failure: capture unfinished' ($r4.Output -match 'capture finished=False') ''
+  Check 'attach failure: run.txt records exit 6' ((Get-RecordValue -Path (Join-Path $out4 'run.txt') -Key 'exit code') -eq '6') ''
+  Check 'attach failure: no capture written' (-not (Get-ChildItem -LiteralPath $out4 -Filter 'run-capture-*.txt' -ErrorAction SilentlyContinue)) ''
+  Check 'autorun: the copy this run installed is removed' (-not (Test-Path -LiteralPath $ce4.Autorun)) ''
+  Check 'autorun: no backup made when there was nothing to displace' (-not (Get-ChildItem -LiteralPath $out4 -Filter 'autorun-backup-*.lua' -ErrorAction SilentlyContinue)) ''
+  Stop-Process -Id $aiId -Force -ErrorAction SilentlyContinue
+}
+finally {
+  Stop-Tracked
+  Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue
+  if ($Keep) { Write-Host ("kept: " + $sandbox) }
+  else { Remove-Item -LiteralPath $sandbox -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Write-Host ""
+Write-Host ("passed $script:pass, failed $script:fail")
+if ($script:fail -gt 0) { exit 1 }
+exit 0

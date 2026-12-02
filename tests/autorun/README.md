@@ -120,6 +120,21 @@ or no `autorun` folder, 5 `autorun` copy already present, 6 the run ended withou
 `autorun` folder could not be put back the way it was found. Exit 7 wins over the capture result:
 if the backup could not be restored the run fails even when the scan itself finished.
 
+## Automated checks
+
+`tests/run.sh` parses the `.LUA` files and runs the mock scenarios in `tests/preflight.js`. On
+Windows it also runs `tests/autorun/scan-mcc.tests.ps1`, which drives `scan-mcc.ps1` end to end with
+no game and no real Cheat Engine: a copy of Windows PowerShell stands in for the game (its command
+line carries `-no-eac` or not) and a `.cmd` stub stands in for `cheatengine-x86_64.exe`, writing the
+attach log and capture the way the Lua files would. The runner's `-OutDir` is inside a sandbox under
+`%TEMP%`, so nothing outside it is written. The cases cover the wait (found and timed out), a refusal
+without `-no-eac`, the false-allow warning, the capture name built from both builds, `run.txt`, the
+kill scope (its own Cheat Engine stopped, another one left alone), and autorun restore and removal.
+
+Run it alone with
+`powershell -NoProfile -ExecutionPolicy Bypass -File tests/autorun/scan-mcc.tests.ps1`; add `-Keep`
+to leave the sandbox and print its path.
+
 ## Hashes and the archived logs
 
 `script-hashes.txt` lists the sha256 of the three scripts the driver loads; regenerate it after
