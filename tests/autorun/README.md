@@ -41,12 +41,16 @@ not been exercised on a game process; `tests/syntax.js` parses it, nothing more.
 
 The default target, `MCC-Win64-Shipping.exe`, is documented from Steam's own launch manifest
 rather than assumed. Read from `Steam\appcache\appinfo.vdf` (app `976730`, "Halo: The Master Chief
-Collection") on this install, Steam's two entries are:
+Collection") on this install, Steam lists three entries:
 
 | Steam launch option | Executable | Arguments |
 | --- | --- | --- |
 | option1 | `mcclauncher.exe` | none |
 | option2, "Halo: MCC Anti-Cheat Disabled (Mods and Limited Services)" | `mcc\binaries\win64\mcc-win64-shipping.exe` | `-no-eac` |
+| option3 | `mcc\binaries\win64\mcc.exe` | none |
+
+Option3 is listed here because the manifest has it, not because it can be run: this install has no
+`mcc\binaries\win64\mcc.exe` on disk, so that entry points at nothing.
 
 So the anti-cheat-disabled entry starts the shipping executable directly, not the launcher, and it
 passes `-no-eac` itself: the process the runner looks for is the file that entry runs, and the
