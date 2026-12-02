@@ -365,6 +365,24 @@ try {
   $capture11 = Join-Path $out11 ("run-capture-unknown-$targetTag.txt")
   Check 'verdict: the capture it judged is the committed log' ((Test-Path -LiteralPath $capture11) -and ((Get-Content -LiteralPath $capture11 -Raw) -match '_VERSION=Lua') -and ((Get-Content -LiteralPath $capture11 -Raw) -match '\bdone\b')) ''
   Stop-Process -Id $goodId -Force -ErrorAction SilentlyContinue
+
+  # --- 12. no node and no bun: the capture is recorded as unjudged, and said out loud ----
+  # PATH is narrowed for the child only, to the one folder holding powershell.exe: the run has
+  # to get all the way to the verdict with nothing to run the verifier with.
+  $out12 = Join-Path $sandbox 'out12'
+  $ce12 = New-StubCheatEngine -Name 'ce12' -Mode 'reallog' -OutDir $out12
+  Copy-Item -LiteralPath (Join-Path $logs '7.7.0.10621-2026-12-02.log') -Destination (Join-Path $ce12.Dir 'real.log')
+  $bareId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 3
+  $savedPath = $env:PATH
+  $env:PATH = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0'
+  try { $r12 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce12.Exe, '-OutDir', $out12, '-Wait', '30') }
+  finally { $env:PATH = $savedPath }
+  Check 'no node or bun: exit 0, the run itself is unaffected' ($r12.Code -eq 0) "exit=$($r12.Code)"
+  Check 'no node or bun: run.txt records the capture as unjudged' ((Get-RecordValue -Path (Join-Path $out12 'run.txt') -Key 'capture verdict') -eq 'not checked (no node or bun on PATH)') (Get-RecordValue -Path (Join-Path $out12 'run.txt') -Key 'capture verdict')
+  Check 'no node or bun: it is printed, not left silent' ($r12.Output -match 'capture verdict: not checked \(no node or bun on PATH\)') ''
+  Check 'no node or bun: the capture is still written' (Test-Path -LiteralPath (Join-Path $out12 ("run-capture-unknown-$targetTag.txt"))) ''
+  Stop-Process -Id $bareId -Force -ErrorAction SilentlyContinue
 }
 finally {
   Stop-Tracked

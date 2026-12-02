@@ -139,14 +139,23 @@ function Get-ScriptHashes {
 # run record. Nothing here changes the exit code: the capture is judged, not gated.
 function Invoke-CaptureVerifier {
   param([string]$CapturePath)
+  # An unjudged capture is said out loud, not just recorded: silence here would look like a pass.
   $verifier = Join-Path $repo 'tests\verify-capture.js'
-  if (-not (Test-Path -LiteralPath $verifier)) { return 'not checked (tests/verify-capture.js is missing)' }
+  if (-not (Test-Path -LiteralPath $verifier)) {
+    $missing = 'not checked (tests/verify-capture.js is missing)'
+    Write-Host "capture verdict: $missing"
+    return $missing
+  }
   $js = $null
   foreach ($name in @('node', 'bun')) {
     $found = Get-Command $name -ErrorAction SilentlyContinue
     if ($found) { $js = $found.Source; break }
   }
-  if (-not $js) { return 'not checked (no node or bun on PATH)' }
+  if (-not $js) {
+    $missing = 'not checked (no node or bun on PATH)'
+    Write-Host "capture verdict: $missing"
+    return $missing
+  }
   try {
     $text = (& $js $verifier --capture $CapturePath 2>&1 | Out-String)
     $code = $LASTEXITCODE

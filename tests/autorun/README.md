@@ -140,7 +140,9 @@ attach log and capture the way the Lua files would. The runner's `-OutDir` is in
 without `-no-eac`, both exit 4 paths (no Cheat Engine found, and a Cheat Engine with no `autorun`
 folder beside it), the exit 5 refusal when an `autorun` file is already there and `-Force` was not
 given (leaving that file untouched), the verdict a run records for its own capture (a fail for the stub's
-`done`, a pass when the stub writes the committed 7.7 log), the false-allow warning, the capture name built from both builds, `run.txt`, the
+`done`, a pass when the stub writes the committed 7.7 log, and `not checked (no node or bun on PATH)`
+with `PATH` narrowed for that run, which must still be printed and still leave the capture in place),
+the false-allow warning, the capture name built from both builds, `run.txt`, the
 kill scope (its own Cheat Engine stopped, another one left alone), the `-Timeout` expiry that exits
 6 when no capture ever arrives, and autorun restore and removal,
 including both failed-restore branches — the backup deleted mid-run, and the backup intact while the
