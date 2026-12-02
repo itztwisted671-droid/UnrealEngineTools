@@ -149,11 +149,11 @@ Find which half failed with the four lines from step 2 — both `NoSuchThing` li
 
 Record the `Help → About` version, the failing line and which half failed: that is what settles the assumption, and the verdict for that member is untrustworthy until it is understood.
 
-### 5.4 Measured: Cheat Engine 7.7.0.10621
+### 5.4 Transcribed: Cheat Engine 7.7.0.10621
 
 Run through CE's `autorun` folder, with `print`, `messageDialog` and the log captured to a file: the run directory was a copy of the installed x86_64 build, and both script files came from this branch. The log was taken before `DoNotAutoExpand` was dropped from the list, so it shows a fourth row and a guard line naming it; the list has changed since. It stays as the archived record, and the current list was run on the same build on 2026-12-02 — that capture is 5.4.1.
 
-**Unbacked:** no copy of that log is committed, so the lines below are the console output as transcribed here and only this transcription backs them.
+**Unbacked:** the run happened and was read off the console, but its log was not kept: the lines below are a transcription, and no file in the repo backs them.
 
 ```
 ce=7.7
@@ -202,7 +202,7 @@ Reading it:
 - The `scanner guard -> true / true` line is the one value in this block that nothing in this repo backs. Its own `type CheckUEAPIStatus=function:` line rules out the three scanner versions before `0b234f8`, none of which define `CheckUEAPIStatus`; from `0b234f8` on, `CheckUEAPIPreflight` returns a single `true` on success, so a `tostring` of its second value prints `nil`, as 5.4.1 shows. No committed version of the scripts can put `true` there, so the second value is unattributed: it came from a guard line in a driver that was not kept, and it is not evidence about the return shape. The verdict `true` is the part both runs agree on.
 - This is the only measured build that has the APIs. At the time of the run it reported three `present` and `DoNotAutoExpand unknown`, because the property write cannot separate a real member from an invented one; the list now names only the three APIs that can be confirmed.
 
-The output for the current list, run on that same build, is 5.4.1; 5.5 is the measured run on 7.5, where the same list reports every API missing.
+The output for the current list, run on that same build, is 5.4.1; 5.5 is that run on 7.5 as transcribed, where the same list reports every API missing.
 
 ### 5.4.1 Current list, run on the same build
 
@@ -216,11 +216,11 @@ The output for the current list, run on that same build, is 5.4.1; 5.5 is the me
 
 Nothing was attached for this run, so 5.2 steps 2-5 still have no measurement behind them.
 
-### 5.5 Measured: Cheat Engine 7.5.0.7721
+### 5.5 Transcribed: Cheat Engine 7.5.0.7721
 
-Run through CE's `autorun` folder on a copy of the portable 7.5.0.7721 build, with `print` and `messageDialog` captured to a file, the three scripts taken from this branch, and the same driver shape as the 7.7 record (see `tests/autorun/preflight_driver.lua`). This is the build that lacks every API the scripts need, so it is the measured form of the 5.1 notes and of section 4's `MISSING` rows.
+Run through CE's `autorun` folder on a copy of the portable 7.5.0.7721 build, with `print` and `messageDialog` captured to a file, the three scripts taken from this branch, and the same driver shape as the 7.7 record (see `tests/autorun/preflight_driver.lua`). This is the build that lacks every API the scripts need, so it is the observed form of the 5.1 notes and of section 4's `MISSING` rows.
 
-**Unbacked:** no copy of that log is committed either, so the lines below are the console output as transcribed here and only this transcription backs them.
+**Unbacked:** the same holds for this run — it happened and was read off the console, but its log was not kept, so the lines below are a transcription that no file in the repo backs.
 
 ```
 ce=7.51

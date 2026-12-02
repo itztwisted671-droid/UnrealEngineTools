@@ -147,7 +147,7 @@ try {
   check('5.5 declares its block unbacked', /ok {3}5\.5: a section with no committed log is marked unbacked/.test(agreement.out), agreement.out);
   check('5.4.1 does not, since its log is in the repo', /ok {3}5\.4\.1: a section with a committed log is not marked unbacked/.test(agreement.out), agreement.out);
 
-  const unmarked = claims(rewritten('unmarked-55', '**Unbacked:** no copy of that log is committed either, so the lines below are the console output as transcribed here and only this transcription backs them.', 'The lines below are the console output as transcribed here.'));
+  const unmarked = claims(rewritten('unmarked-55', '**Unbacked:** the same holds for this run — it happened and was read off the console, but its log was not kept, so the lines below are a transcription that no file in the repo backs.', 'The lines below are a transcription of the console.'));
   check('a block that drops its marker fails', unmarked.code === 1, 'exit=' + unmarked.code);
   check('it says the section is unbacked and does not say so', /FAIL 5\.5: a section with no committed log is marked unbacked: names no log and carries no \*\*Unbacked:\*\* line/.test(unmarked.out), unmarked.out);
 
