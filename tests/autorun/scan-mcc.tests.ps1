@@ -167,6 +167,11 @@ try {
   Check 'run.txt records the target command line' ($null -ne (Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'target command line')) ''
   $hashes1 = Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'script hashes'
   Check 'run.txt records the hashes of the driver and its scripts' (($hashes1 -match 'preflight_driver\.lua') -and ($hashes1 -match 'UEInfoScanner\.LUA') -and ($hashes1 -match 'UEInfoStructureDissect\.LUA') -and ($hashes1 -match 'UEAPIPreflightSelfTest\.LUA')) $hashes1
+  # Which prose the verdicts were taken against: the record names the file and hashes it.
+  $docPath = Join-Path (Split-Path -Parent (Split-Path -Parent $here)) 'PREFLIGHT_VERIFY.md'
+  $docWanted = ((Get-FileHash -LiteralPath $docPath -Algorithm SHA256).Hash.ToLower() + '  PREFLIGHT_VERIFY.md')
+  $docRecorded = Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'doc sha256'
+  Check 'run.txt records the prose hash beside the script hashes' ($docRecorded -eq $docWanted) $docRecorded
   # The stub capture is only the word done, so the verifier must refuse it; what matters here is
   # that the run judged its own capture and said so, not that a stub looks like a real one.
   $verdict1 = Get-RecordValue -Path (Join-Path $out1 'run.txt') -Key 'capture verdict'

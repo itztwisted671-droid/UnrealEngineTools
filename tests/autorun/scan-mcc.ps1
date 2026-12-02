@@ -476,6 +476,10 @@ Write-Host "configured: $drvOut"
 
 # recorded for every run that gets this far, so the capture can be verified against the scripts
 $record['script hashes'] = Get-ScriptHashes
+# And against the prose: the same shape as a script hash, so the record names the file its verdicts
+# were taken against and the hash says which revision of it.
+$docSha = Get-FileSha256 -Path (Join-Path $repo 'PREFLIGHT_VERIFY.md')
+$record['doc sha256'] = if ($docSha) { "$docSha  PREFLIGHT_VERIFY.md" } else { 'unknown (PREFLIGHT_VERIFY.md is unreadable)' }
 
 if ($ConfigureOnly) {
   Write-Host "== configure only: no Cheat Engine launched"

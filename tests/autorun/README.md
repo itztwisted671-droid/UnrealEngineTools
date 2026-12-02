@@ -75,8 +75,9 @@ only works from inside `tests/autorun`, and it looks for Cheat Engine in the usu
 version and sha256; the target's process name, pid, start time, executable path, file version and
 sha256; its command line; whether the module list could be read; whether `EasyAntiCheat` was loaded
 (`unknown`, not `no`, when the list could not be read); the capture path; the hashes of the driver
-and scripts the run used; the two verdicts of `tests/verify-capture.js` on the capture; and the final
-exit code. It is written for every run that gets as far as looking for the game, refusals included,
+and scripts the run used; the sha256 of `PREFLIGHT_VERIFY.md`, the prose those verdicts were taken
+against, named beside the script hashes; the two verdicts of `tests/verify-capture.js` on the capture;
+and the final exit code. It is written for every run that gets as far as looking for the game, refusals included,
 so a failed run can be audited without keeping the console output.
 
 The capture is judged twice as part of the run, and each judgement gets its own line, because they
@@ -186,6 +187,11 @@ it: `scan-mcc.ps1` now writes a `script hashes` line for that purpose. A capture
 record, or one made before that line existed, fails the provenance checks; `--sections-only`
 judges the sections and the hash file alone and says so in its output. Exit 0 when it passes, 1
 when it does not, 2 on bad usage.
+
+`--evidence` says the capture passed on the command line is the log 5.4.1 quotes: the file that
+section names is read out of it and compared with the capture, so a log pointed at under another name
+fails instead of passing as that evidence. Without it - a run judging a fresh capture - 5.4.1's
+bullets are a prediction for that capture and the output says which file they were applied to.
 
 `--claims` holds the bullets under 5.4, 5.4.1 and 5.5 to the captures they quote. 5.4's bullets are
 checked against the block they sit under (there is no log file for that older run), 5.4.1's against

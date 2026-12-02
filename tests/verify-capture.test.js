@@ -104,7 +104,7 @@ try {
   const docText = fs.readFileSync(path.join(REPO, 'PREFLIGHT_VERIFY.md'), 'utf8');
 
   function claims(docPath) {
-    const result = spawnSync(process.execPath, [VERIFIER, '--capture', LOG, '--sections-only', '--claims', '--doc', docPath], { encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [VERIFIER, '--capture', LOG, '--sections-only', '--claims', '--evidence', '--doc', docPath], { encoding: 'utf8' });
     return { code: result.status, out: (result.stdout || '') + (result.stderr || '') };
   }
 
@@ -121,6 +121,15 @@ try {
   const agreement = claims(path.join(REPO, 'PREFLIGHT_VERIFY.md'));
   check('5.4.1: the committed doc and log agree', agreement.code === 0, 'exit=' + agreement.code + '\n' + agreement.out);
   check('5.4.1: both guards are checked against the log', /ok {3}5\.4\.1: the scanner guard reads true \/ nil/.test(agreement.out), agreement.out);
+  check('5.4.1: the log it names is checked, not assumed', /ok {3}5\.4\.1: the log it names is the one being judged: logs\/7\.7\.0\.10621-2026-12-02\.log/.test(agreement.out), agreement.out);
+
+  // The same log under another name is not the file 5.4.1 quotes, even though every line matches.
+  const renamed = path.join(sandbox, 'renamed-capture.txt');
+  fs.copyFileSync(LOG, renamed);
+  const misnamed = spawnSync(process.execPath, [VERIFIER, '--capture', renamed, '--sections-only', '--claims', '--evidence'], { encoding: 'utf8' });
+  const misnamedOut = (misnamed.stdout || '') + (misnamed.stderr || '');
+  check('a capture under another name fails the evidence check', misnamed.status === 1, 'exit=' + misnamed.status + '\n' + misnamedOut);
+  check('it says which file the doc names', /FAIL 5\.4\.1: the log it names is the one being judged: the doc names logs\/7\.7\.0\.10621-2026-12-02\.log, this is renamed-capture\.txt/.test(misnamedOut), misnamedOut);
 
   // 5.4 mentions `dialogs total=0` in a reading note too, so the anchor is the 5.4.1 sentence.
   const wrongDialogs = claims(rewritten('wrong-dialogs', '`dialogs total=0`. The zero in the block above', '`dialogs total=1`. The zero in the block above'));

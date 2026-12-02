@@ -6,7 +6,8 @@
 //   * the run record beside the capture carries those same hashes, which is what ties the
 //     capture - driver included - to the scripts the file describes.
 // With --claims it also holds the bullets under 5.4, 5.4.1 and 5.5 to the capture each quotes, and
-// fails a claim rule that no bullet in them uses.
+// fails a claim rule that no bullet in them uses. --evidence says the capture being judged is the log
+// 5.4.1 quotes, so the file that section names is checked against it rather than assumed.
 //
 //   node tests/verify-capture.js --capture logs/7.7.0.10621-2026-12-02.log --sections-only
 //   node tests/verify-capture.js --capture "%TEMP%\ue-preflight\run-capture-7.7-1.3528.txt"
@@ -48,6 +49,7 @@ function usage() {
   console.log('       --sections-only judge the sections and the hash file, not the capture\'s provenance');
   console.log('       --claims        hold the bullets under 5.4, 5.4.1 and 5.5 to the captures they quote, and');
   console.log('                       fail a claim rule that no bullet uses');
+  console.log('       --evidence      the capture is the log 5.4.1 quotes: fail if the doc names another file');
   console.log('       --doc, --hashes override PREFLIGHT_VERIFY.md and script-hashes.txt');
 }
 
@@ -104,6 +106,28 @@ function claimBullets(text, headingTest) {
     if (inSection && /^-\s+/.test(line)) bullets.push(line.replace(/^-\s+/, ''));
   }
   return bullets;
+}
+
+// The lines under a heading that starts with `prefix`, up to the next heading: prose and fenced
+// blocks alike, since a section can name its capture outside a block.
+function sectionLines(text, prefix) {
+  const lines = [];
+  let inSection = false;
+  for (const line of text.split(/\r?\n/)) {
+    const heading = line.match(/^#{1,4}\s+(.*)$/);
+    if (heading) {
+      inSection = heading[1].trim().startsWith(prefix);
+      continue;
+    }
+    if (inSection) lines.push(line);
+  }
+  return lines;
+}
+
+// The capture a section says it quotes: the first `...log` it names in backticks.
+function namedLog(text, prefix) {
+  const named = sectionLines(text, prefix).join('\n').match(/`([^`]*\.log)`/);
+  return named ? named[1] : null;
 }
 
 // The lines of the first fenced block under a heading that starts with `prefix`.
@@ -475,13 +499,14 @@ function samePath(a, b) {
 }
 
 function main(argv) {
-  const args = { capture: null, run: null, sectionsOnly: false, claims: false, doc: DOC, hashes: HASHES };
+  const args = { capture: null, run: null, sectionsOnly: false, claims: false, evidence: false, doc: DOC, hashes: HASHES };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--capture') args.capture = argv[++i];
     else if (arg === '--run') args.run = argv[++i];
     else if (arg === '--sections-only') args.sectionsOnly = true;
     else if (arg === '--claims') args.claims = true;
+    else if (arg === '--evidence') args.evidence = true;
     else if (arg === '--doc') args.doc = argv[++i];
     else if (arg === '--hashes') args.hashes = argv[++i];
     else if (arg === '--help' || arg === '-h') {
@@ -535,6 +560,20 @@ function main(argv) {
     checkClaims({ label: '5.5', bullets: bullets55, own: block55, ownName: 'its own block', log: lines, blocks: { '5.5': block55 } });
     // The table itself, against every bullet in the three sections at once.
     checkRulesUsed([...bullets541, ...bullets54, ...bullets55]);
+
+    // 5.4.1 is the one section whose bullets describe a single committed file, and its verdict only
+    // means something if that file is the one being read. --evidence says so and has it checked: a
+    // capture under another name has to fail, not be judged as if it were that log. Without --evidence
+    // the same bullets judge a fresh capture instead, which is a prediction about that capture, and the
+    // note says which file they were applied to.
+    const quoted = namedLog(docText, '5.4.1');
+    const judged = quoted === null ? null : path.resolve(REPO, quoted);
+    if (args.evidence) {
+      if (quoted === null) fail('5.4.1 names the log it quotes', 'no `...log` literal under 5.4.1');
+      else check('5.4.1: the log it names is the one being judged', samePath(judged, capturePath), samePath(judged, capturePath) ? quoted : 'the doc names ' + quoted + ', this is ' + name);
+    } else {
+      console.log('note: 5.4.1 applied to ' + name + ', not the log it names' + (quoted === null ? '' : ' (' + quoted + ')') + '; the verdict is a prediction for that capture');
+    }
   }
 
   // --- the hashes it claims ------------------------------------------------
