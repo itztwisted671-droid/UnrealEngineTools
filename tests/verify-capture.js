@@ -176,6 +176,30 @@ function checkMeasuredHeadings(text) {
   }
 }
 
+// The same claim one line higher: prose that points at a section as the place a result was measured
+// promises that section's capture just as a heading does. Citing an unbacked section is refused for
+// the same reason, so the sentence and the block cannot tell different stories about one block.
+const CITATION = /\(5\.(?:4\.1|4|5)\)/g;
+
+function checkMeasuredCitations(text) {
+  const unbacked = CLAIM_SECTIONS.filter(([, prefix]) => sectionLines(text, prefix).some((line) => line.startsWith(UNBACKED))).map(([label]) => label);
+  const offenders = [];
+  let inFence = false;
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (/^```/.test(line.trim())) {
+      inFence = !inFence;
+      return;
+    }
+    if (inFence || !MEASURED.test(line)) return;
+    for (const spoken of line.match(CITATION) || []) {
+      const label = spoken.slice(1, -1);
+      if (unbacked.includes(label)) offenders.push('line ' + (index + 1) + ' calls ' + label + ' measured, but that block is ' + UNBACKED);
+    }
+  });
+  const detail = offenders.slice(0, 5).join(' | ') + (offenders.length > 5 ? ' (and ' + (offenders.length - 5) + ' more)' : '');
+  check('no prose calls an unbacked section measured', offenders.length === 0, detail);
+}
+
 // The lines of the first fenced block under a heading that starts with `prefix`.
 function fencedBlock(text, prefix) {
   const block = [];
@@ -604,6 +628,8 @@ function main(argv) {
   checkUnbacked(docText);
   // And whether its heading agrees with the marker that answer put on the block.
   checkMeasuredHeadings(docText);
+  // And whether the prose elsewhere makes the same claim by citing the section.
+  checkMeasuredCitations(docText);
 
   const lines = fs.readFileSync(capturePath, 'utf8').split(/\r?\n/).map((l) => l.replace(/\s+$/, ''));
   const missing = markers.filter((marker) => !lines.some((line) => line.startsWith(marker)));

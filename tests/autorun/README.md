@@ -190,9 +190,9 @@ it: `scan-mcc.ps1` now writes a `script hashes` line for that purpose. The same 
 record's `doc sha256` with the `PREFLIGHT_VERIFY.md` it was given, and fails when they differ, so a
 verdict cannot name a revision of the prose it was not taken against. It also keeps each block
 honest about where it came from: a section that names a log the repo holds must not carry an
-`**Unbacked:**` line, and one that names none has to carry it, while a heading that says `Measured`
-may not stand above a block carrying that line, so heading and marker cannot tell different stories
-about one block. A capture with no run
+`**Unbacked:**` line, and one that names none has to carry it, while a heading that says `Measured`, or a
+line that cites that section as measured, may not sit above a block carrying that line, so heading,
+prose and marker cannot tell different stories about one block. A capture with no run
 record, or one made before those lines existed, fails the provenance checks; `--sections-only`
 judges the sections and the hash file alone and says so in its output. Exit 0 when it passes, 1
 when it does not, 2 on bad usage.

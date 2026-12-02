@@ -164,6 +164,13 @@ try {
   check('the heading is the only check it breaks', (measuredHeading.out.match(/^FAIL /gm) || []).length === 1, (measuredHeading.out.match(/^FAIL .*/gm) || []).join(' | '));
   check('it quotes the heading it refused', /FAIL 5\.4: a section headed Measured does not carry an unbacked block: heading "5\.4 Measured: Cheat Engine 7\.7\.0\.10621" above a block marked \*\*Unbacked:\*\*/.test(measuredHeading.out), measuredHeading.out);
 
+  // A sentence citing a section as measured makes the heading's claim from further away.
+  check('no line in the doc calls an unbacked section measured', /ok {3}no prose calls an unbacked section measured/.test(agreement.out), agreement.out);
+  const measuredCitation = claims(rewritten('measured-citation', 'Transcribed from the 7.7.0.10621 console (5.4)', 'Measured on 7.7.0.10621 (5.4)'));
+  check('a sentence citing 5.4 as measured fails', measuredCitation.code === 1, 'exit=' + measuredCitation.code);
+  check('the citation is the only check it breaks', (measuredCitation.out.match(/^FAIL /gm) || []).length === 1, (measuredCitation.out.match(/^FAIL .*/gm) || []).join(' | '));
+  check('it names the line and the section', /FAIL no prose calls an unbacked section measured: line \d+ calls 5\.4 measured, but that block is \*\*Unbacked:\*\*/.test(measuredCitation.out), measuredCitation.out);
+
   // The same log under another name is not the file 5.4.1 quotes, even though every line matches.
   const renamed = path.join(sandbox, 'renamed-capture.txt');
   fs.copyFileSync(LOG, renamed);
