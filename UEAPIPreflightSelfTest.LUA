@@ -52,9 +52,24 @@ end
 addNeeds(needs.scanner)
 addNeeds(needs.dissect)
 
-local status = {}
+local status, unprobed = {}, {}
 for i = 1, #needed do
-  status[needed[i]] = CheckUEAPIStatus(needed[i])
+  local state, probed = CheckUEAPIStatus(needed[i])
+  --false means the loaded scanner has a probe table without a row for this name. An older scanner returns
+  --one value only, and then this check knows nothing and stays quiet
+  if probed == false then table.insert(unprobed, needed[i]) end
+  status[needed[i]] = state
+end
+
+--a needs entry with no probe row can only read 'unknown', which never blocks, so a row for it would be a
+--report that means nothing: stop with an error instead of printing it
+if #unprobed > 0 then
+  print('UE API pre-flight self-test')
+  print('Cheat Engine: ' .. ceVersion())
+  print('')
+  print('  ERROR: no probe in UEInfoScanner.LUA for: ' .. table.concat(unprobed, ', '))
+  print('  A name without a probe reads unknown and never blocks, so the rows would not mean anything. Add the probe or drop the name.')
+  return
 end
 
 --control: the member rows only mean something if the structure object refuses names it does not have
