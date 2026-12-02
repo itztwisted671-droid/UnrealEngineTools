@@ -25,6 +25,19 @@ The driver overrides `print` and `messageDialog` to count them, so the capture a
 own run only: both are put back before it exits, and any later script's dialogs print as
 usual. If the run is interrupted partway, restore or restart Cheat Engine before using it.
 
+## Running it against a game
+
+`run_on_game.lua` is the entry point when the game is already running: it attaches by process
+name, writes the attach log, and only then `dofile`s `preflight_driver.lua`, so a failed attach
+shows one dialog and writes no capture that could pass for a scan. It has not been exercised on
+a game process; `tests/syntax.js` parses it, nothing more.
+
+1. Set `ROOT`, `TARGET` and `LOG` in `run_on_game.lua`, and `ROOT`/`LOG` in
+   `preflight_driver.lua`, to the same folder and capture file.
+2. Start the game with its anti-cheat off, then run `run_on_game.lua` through the autorun folder
+   or `Table → Lua Engine`.
+3. Commit the attach log and the capture together with `script-hashes.txt`.
+
 ## Hashes and the archived logs
 
 `script-hashes.txt` lists the sha256 of the three scripts the driver loads; regenerate it after
