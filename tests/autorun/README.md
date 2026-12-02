@@ -182,11 +182,14 @@ record, or one made before that line existed, fails the provenance checks; `--se
 judges the sections and the hash file alone and says so in its output. Exit 0 when it passes, 1
 when it does not, 2 on bad usage.
 
-`--claims` holds the bullets under 5.4.1 to the log they describe: every backticked capture line
-must appear in it, both guard readings must match the guard lines, the number in "three `present`
-rows" must match the rows, and a name the prose says has no row and no guard line must have neither
-— the advisory note that mentions it is not a row. Rewrite a claim or the log and the check fails,
-so the doc cannot drift from the capture it quotes.
+`--claims` holds the bullets under 5.4 and 5.4.1 to the captures they quote. 5.4's bullets are
+checked against the block they sit under (there is no log file for that older run), 5.4.1's against
+the log passed on the command line, and a sentence that names 5.5 or "5.4.1" is checked against
+that capture instead. A backticked capture line must appear, both guard readings must match the
+guard lines, the number in "three `present` rows" must match the rows, a member row or section
+label must exist, and a name 5.4.1 says has no row and no guard line must have neither — the
+advisory note that mentions it is not a row. Rewrite a claim, the block, or the log and the check
+fails, so neither section can drift from what it quotes.
 
 `tests/run.sh` runs it on the committed 7.7 log with
 `--sections-only`, so the parser and the hash file cannot rot unnoticed, and then runs

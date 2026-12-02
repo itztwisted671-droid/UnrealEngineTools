@@ -44,7 +44,7 @@ function usage() {
   console.log('       --capture       the run-capture-*.txt to judge');
   console.log('       --run           the run.txt it belongs to (default: run.txt beside the capture)');
   console.log('       --sections-only judge the sections and the hash file, not the capture\'s provenance');
-  console.log('       --claims        hold the log to the bullets under 5.4.1');
+  console.log('       --claims        hold the bullets under 5.4 and 5.4.1 to the captures they quote');
   console.log('       --doc, --hashes override PREFLIGHT_VERIFY.md and script-hashes.txt');
 }
 
@@ -88,14 +88,14 @@ function sectionMarkers(text) {
   return markers;
 }
 
-// The bullets under 5.4.1, with the '- ' removed: each says what the committed 7.7 log shows.
-function claimBullets(text) {
+// The bullets under one section, with the '- ' removed: each says what a capture shows.
+function claimBullets(text, headingTest) {
   const bullets = [];
   let inSection = false;
   for (const line of text.split(/\r?\n/)) {
     const heading = line.match(/^#{1,4}\s+(.*)$/);
     if (heading) {
-      inSection = /^5\.4\.1(\s|$)/.test(heading[1].trim());
+      inSection = headingTest.test(heading[1].trim());
       continue;
     }
     if (inSection && /^-\s+/.test(line)) bullets.push(line.replace(/^-\s+/, ''));
@@ -103,54 +103,134 @@ function claimBullets(text) {
   return bullets;
 }
 
+// The lines of the first fenced block under a heading that starts with `prefix`.
+function fencedBlock(text, prefix) {
+  const block = [];
+  let inSection = false;
+  let inFence = false;
+  for (const line of text.split(/\r?\n/)) {
+    const heading = line.match(/^#{1,4}\s+(.*)$/);
+    if (heading) {
+      inSection = heading[1].trim().startsWith(prefix);
+      inFence = false;
+      continue;
+    }
+    if (!inSection) continue;
+    if (/^```/.test(line.trim())) {
+      if (inFence) break;
+      inFence = true;
+      continue;
+    }
+    if (inFence) block.push(line.replace(/\s+$/, ''));
+  }
+  return block;
+}
+
 const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 
-// Reads the 5.4.1 prose and holds the log to it, so a rewrite of either side has to agree with
-// the other. A self-test row is a member listing ('[print]   name   present'); the advisory note
-// that mentions a name is not a row, which is the distinction the first bullet draws.
-function checkClaims(lines, bullets) {
+// Holds a section's prose to the capture it quotes, so a rewrite of either side has to agree with
+// the other. A literal in a sentence that names 5.5 is checked against 5.5's block, one that names
+// 5.4.1 or the 2026-12-02 run against the log under judgement; the rest are checked against the
+// section's own block. Negatives ('this capture has no dialog tally') always describe that block.
+// A self-test row is a member listing ('[print]   name   present'); the advisory note that mentions
+// a name is not a row, which is the distinction 5.4.1's first bullet draws.
+function checkClaims(options) {
+  const { label, bullets, own, log, blocks, ownName = 'its own block' } = options;
   if (!bullets.length) {
-    fail('PREFLIGHT_VERIFY.md 5.4.1 still has bullets to check', 'no bullets under 5.4.1');
+    fail(label + ': has bullets to check', 'no bullets found under ' + label);
     return;
   }
   const isRow = (line) => /^\[print\]\s+\S+\s+(present|MISSING|unknown)$/.test(line);
   const isGuard = (line) => /^(scanner|dissect) guard ->/.test(line);
+  const hasRow = (lines, name, value) => lines.some((line) => new RegExp('^\\s+' + name + '\\s+' + value + '$').test(line));
+  const guardTail = (lines, which) => {
+    const line = lines.find((l) => l.startsWith(which + ' guard -> '));
+    return line === undefined ? null : line.slice((which + ' guard -> ').length);
+  };
+  const presentRows = (lines) => lines.filter((line) => /^\s+\S+\s+present$/.test(line)).length;
+  const targetOf = (sentence) => {
+    if (/5\.5/.test(sentence)) return { lines: blocks['5.5'] || [], name: 'the 5.5 block' };
+    if (/5\.4\.1|2026-12-02/.test(sentence)) return { lines: log, name: 'the committed log' };
+    return { lines: own, name: ownName };
+  };
 
   for (const bullet of bullets) {
     const negative = bullet.match(/No `([A-Za-z0-9_]+)` row, and no guard line naming it/i);
     if (negative) {
       const name = negative[1];
-      const rows = lines.filter((line) => isRow(line) && line.includes(name));
-      const guards = lines.filter((line) => isGuard(line) && line.includes(name));
-      const advice = lines.filter((line) => /^\[print\]/.test(line) && !isRow(line) && line.includes(name));
-      check('5.4.1: no self-test row for ' + name, rows.length === 0, rows.join(' | '));
-      check('5.4.1: no guard line naming ' + name, guards.length === 0, guards.join(' | '));
-      check('5.4.1: an advisory line mentions ' + name + ' instead', advice.length > 0, advice.length > 0 ? '' : 'no such line');
+      const rows = own.filter((line) => isRow(line) && line.includes(name));
+      const guards = own.filter((line) => isGuard(line) && line.includes(name));
+      const advice = own.filter((line) => /^\[print\]/.test(line) && !isRow(line) && line.includes(name));
+      check(label + ': no self-test row for ' + name, rows.length === 0, rows.join(' | '));
+      check(label + ': no guard line naming ' + name, guards.length === 0, guards.join(' | '));
+      check(label + ': an advisory line mentions ' + name + ' instead', advice.length > 0, advice.length > 0 ? '' : 'no such line');
     }
 
-    const guards = bullet.match(/Both guard lines read `([^`]+)`/i);
-    if (guards) {
-      const want = guards[1];
-      const scanner = lines.find((line) => line.startsWith('scanner guard -> '));
-      const dissect = lines.find((line) => line.startsWith('dissect guard -> '));
-      check('5.4.1: the scanner guard reads ' + want, Boolean(scanner) && scanner.endsWith('-> ' + want), scanner || 'no scanner guard line');
-      check('5.4.1: the dissect guard reads ' + want, Boolean(dissect) && dissect.endsWith('-> ' + want), dissect || 'no dissect guard line');
+    const read = bullet.match(/Both guard lines read `([^`]+)`/i);
+    if (read) {
+      const want = read[1];
+      const scanner = guardTail(own, 'scanner');
+      const dissect = guardTail(own, 'dissect');
+      check(label + ': the scanner guard reads ' + want, scanner !== null && scanner === want, scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
+      check(label + ': the dissect guard reads ' + want, dissect !== null && dissect === want, dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
     }
 
-    const counted = bullet.match(/(\w+) `present` rows/i);
-    if (counted && NUMBERS[counted[1].toLowerCase()]) {
+    const quiet = bullet.match(/Both guards are quiet \(`([^`]+)` for the scanner list, `([^`]+)` for the dissect list\)/i);
+    if (quiet) {
+      const scanner = guardTail(own, 'scanner');
+      const dissect = guardTail(own, 'dissect');
+      const verdict = (tail) => (tail === null ? null : tail.split(' / ')[0]);
+      check(label + ': the scanner guard reports ' + quiet[1], verdict(scanner) === quiet[1], scanner === null ? 'no scanner guard line' : 'reads ' + scanner);
+      check(label + ': the dissect guard reports ' + quiet[2], verdict(dissect) === quiet[2], dissect === null ? 'no dissect guard line' : 'reads ' + dissect);
+    }
+
+    for (const counted of [bullet.match(/(\w+) rows are `present`/i), bullet.match(/(\w+) `present` rows/i)]) {
+      if (!counted || !NUMBERS[counted[1].toLowerCase()]) continue;
       const want = NUMBERS[counted[1].toLowerCase()];
-      const got = lines.filter((line) => /^\s+\S+\s+present$/.test(line)).length;
-      check('5.4.1: ' + want + ' present rows', got === want, got === want ? '' : 'the log has ' + got);
+      const got = presentRows(own);
+      check(label + ': ' + want + ' present rows', got === want, got === want ? '' : 'the capture has ' + got);
     }
 
-    // Every backticked literal that looks like a capture line has to be in the log. Values the
-    // prose only mentions as the old reading ('instead of `true / true`') carry no '=' and are
-    // skipped, since nothing in this log should contain them.
-    for (const literal of [...bullet.matchAll(/`([^`]+)`/g)].map((m) => m[1])) {
-      if (!literal.includes('=')) continue;
-      const found = lines.some((line) => line.includes(literal));
-      check('5.4.1: the log has ' + literal, found, found ? '' : 'not in the log');
+    const stays = bullet.match(/`(\w+)` stays `(\w+)`/);
+    if (stays) {
+      const good = hasRow(own, stays[1], stays[2]);
+      check(label + ': ' + stays[1] + ' reads ' + stays[2], good, good ? '' : 'no such row');
+    }
+
+    const both = bullet.match(/`(\w+)` is `(\w+)` as a global and still `(\w+)`/);
+    if (both) {
+      const asGlobal = hasRow(own, both[1], both[2]);
+      const inList = hasRow(own, both[1], both[3]);
+      check(label + ': ' + both[1] + ' is ' + both[2] + ' as a global', asGlobal, asGlobal ? '' : 'no such row');
+      check(label + ': ' + both[1] + ' is ' + both[3] + ' in the status list', inList, inList ? '' : 'no such row');
+    }
+
+    if (/has no dialog tally/i.test(bullet)) {
+      const got = own.filter((line) => /^dialogs total=/.test(line));
+      check(label + ': the capture has no dialog tally', got.length === 0, got.join(' | '));
+    }
+    if (/absence of any `\[messageDialog\]` line/i.test(bullet)) {
+      const got = own.filter((line) => /^\[messageDialog\]/.test(line));
+      check(label + ': no messageDialog line appears', got.length === 0, got.join(' | '));
+    }
+
+    // A literal quoted as a capture line has to be in whichever capture its sentence names.
+    for (const sentence of bullet.split(/(?<=\.)\s+/)) {
+      const target = targetOf(sentence);
+      for (const literal of [...sentence.matchAll(/`([^`]+)`/g)].map((m) => m[1])) {
+        if (literal.includes('=') || literal.includes(' -> ')) {
+          const found = target.lines.some((line) => line.includes(literal));
+          check(label + ': ' + target.name + ' has ' + literal, found, found ? '' : 'not there');
+        } else if (/^\S+ \S+$/.test(literal)) {
+          // A two-word literal is a member row ('DoNotAutoExpand unknown'), a section label
+          // ('dissect registration') or a value quoted from one ('NOT CONFIRMED').
+          const [namePart, valuePart] = literal.split(' ');
+          const asSection = own.some((line) => line.trim() === literal + ':');
+          const asRow = hasRow(own, namePart, valuePart);
+          const found = asSection || asRow || own.some((line) => line.includes(literal));
+          check(label + ': the capture has ' + literal, found, found ? '' : 'not there');
+        }
+      }
     }
   }
 }
@@ -259,8 +339,12 @@ function main(argv) {
   const lastLine = lines.filter((line) => line.trim()).pop() || '';
   check('the capture ends with done', lastLine === 'done', lastLine === 'done' ? '' : 'last line: ' + lastLine);
 
-  // --- what 5.4.1 says this log shows ---------------------------------------
-  if (args.claims) checkClaims(lines, claimBullets(docText));
+  // --- what 5.4 and 5.4.1 say their captures show ---------------------------
+  if (args.claims) {
+    const block55 = fencedBlock(docText, '5.5 ');
+    checkClaims({ label: '5.4.1', bullets: claimBullets(docText, /^5\.4\.1(\s|$)/), own: lines, ownName: 'the log', log: lines, blocks: { '5.5': block55 } });
+    checkClaims({ label: '5.4', bullets: claimBullets(docText, /^5\.4\s/), own: fencedBlock(docText, '5.4 '), log: lines, blocks: { '5.5': block55 } });
+  }
 
   // --- the hashes it claims ------------------------------------------------
   const expected = readHashes(args.hashes);

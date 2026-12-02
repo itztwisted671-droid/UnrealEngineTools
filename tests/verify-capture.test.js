@@ -129,11 +129,25 @@ try {
 
   const wrongGuards = claims(rewritten('wrong-guards', 'Both guard lines read `true / nil`', 'Both guard lines read `true / true`'));
   check('5.4.1: a rewritten guard reading fails', wrongGuards.code === 1, 'exit=' + wrongGuards.code);
-  check('5.4.1: it says what the guard really reads', /FAIL 5\.4\.1: the scanner guard reads true \/ true: scanner guard -> true \/ nil/.test(wrongGuards.out), wrongGuards.out);
+  check('5.4.1: it says what the guard really reads', /FAIL 5\.4\.1: the scanner guard reads true \/ true: reads true \/ nil/.test(wrongGuards.out), wrongGuards.out);
 
   const wrongCount = claims(rewritten('wrong-count', 'three `present` rows', 'four `present` rows'));
   check('5.4.1: a rewritten row count fails', wrongCount.code === 1, 'exit=' + wrongCount.code);
-  check('5.4.1: it counts what the log has', /FAIL 5\.4\.1: 4 present rows: the log has 3/.test(wrongCount.out), wrongCount.out);
+  check('5.4.1: it counts what the log has', /FAIL 5\.4\.1: 4 present rows: the capture has 3/.test(wrongCount.out), wrongCount.out);
+
+  // --- 5.4's claims, held to the block it quotes ---------------------------
+  const quietGuard = claims(rewritten('quiet-guard', '`true` for the dissect list', '`false` for the dissect list'));
+  check('5.4: a rewritten guard verdict fails', quietGuard.code === 1, 'exit=' + quietGuard.code);
+  check('5.4: it says what the guard reports', /FAIL 5\.4: the dissect guard reports false: reads true \/ true/.test(quietGuard.out), quietGuard.out);
+
+  const wrongBlockCount = claims(rewritten('wrong-block-count', 'Three rows are `present`', 'Four rows are `present`'));
+  check('5.4: a rewritten row count fails', wrongBlockCount.code === 1, 'exit=' + wrongBlockCount.code);
+  check('5.4: it counts the block', /FAIL 5\.4: 4 present rows: the capture has 3/.test(wrongBlockCount.out), wrongBlockCount.out);
+
+  // The block itself drifting from its reading note: the guard line changes, the prose does not.
+  const driftedBlock = claims(rewritten('drifted-block', 'scanner guard -> true / true', 'scanner guard -> true / nil'));
+  check('5.4: a block that no longer matches its note fails', driftedBlock.code === 1, 'exit=' + driftedBlock.code);
+  check('5.4: it names the line that went missing', /FAIL 5\.4: its own block has scanner guard -> true \/ true: not there/.test(driftedBlock.out), driftedBlock.out);
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }
