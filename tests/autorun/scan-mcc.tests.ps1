@@ -124,10 +124,16 @@ try {
   $ce1 = New-StubCheatEngine -Name 'ce1' -Mode 'done' -OutDir $out1
   $sentinel = '-- sentinel: this file was here before the run'
   Set-Content -LiteralPath $ce1.Autorun -Value $sentinel -Encoding ASCII
-  # a real Cheat Engine the user might have open: the runner must not touch it
+  # A Cheat Engine the user might have open, which the runner must not touch. ping.exe is
+  # used rather than a renamed powershell.exe: the latter was closed by something on this
+  # machine between runs, which made the assertion below flaky.
   $decoy = Join-Path $sandbox 'cheatengine-x86_64.exe'
-  Copy-Item -LiteralPath $ps -Destination $decoy
-  $decoyId = Start-StandIn -Exe $decoy
+  Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\ping.exe') -Destination $decoy
+  $decoyProc = Start-Process -FilePath $decoy -ArgumentList '-n', '120', '127.0.0.1' -PassThru -WindowStyle Hidden
+  [void]$script:tracked.Add($decoyProc.Id)
+  $decoyId = $decoyProc.Id
+  Start-Sleep -Seconds 2
+  Check 'decoy Cheat Engine is up before the run' ([bool](Get-Process -Id $decoyId -ErrorAction SilentlyContinue)) "pid=$decoyId"
 
   $job = Start-Job -ScriptBlock {
     param($exe)
@@ -224,6 +230,49 @@ try {
   Check 'failed restore: run.txt records exit 7' ((Get-RecordValue -Path (Join-Path $out5 'run.txt') -Key 'exit code') -eq '7') (Get-RecordValue -Path (Join-Path $out5 'run.txt') -Key 'exit code')
   Check 'failed restore: the displaced contents really are gone' ((Get-Content -LiteralPath $ce5.Autorun -Raw).TrimEnd() -ne $sentinel) ''
   Stop-Process -Id $lostId -Force -ErrorAction SilentlyContinue
+
+  # --- 6. failed restore where the copy itself throws -------------------------
+  # The backup is intact, but the destination is held open exclusively by a process the
+  # runner does not own, so Copy-Item fails with a real exception instead of a missing file.
+  $out6 = Join-Path $sandbox 'out6'
+  $ce6 = New-StubCheatEngine -Name 'ce6' -Mode 'done' -OutDir $out6
+  Set-Content -LiteralPath $ce6.Autorun -Value $sentinel -Encoding ASCII
+  $lockJob = Start-Job -ScriptBlock {
+    param($path)
+    $deadline = (Get-Date).AddSeconds(40)
+    while ((Get-Date) -lt $deadline) {
+      try {
+        $text = ''
+        if (Test-Path -LiteralPath $path) {
+          $reader = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
+          $text = (New-Object IO.StreamReader($reader)).ReadToEnd()
+          $reader.Close()
+        }
+        # wait until the runner's copy has replaced the sentinel, then hold it exclusively
+        if ($text -match 'local TARGET =') {
+          Start-Sleep -Milliseconds 300
+          $handle = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None')
+          Start-Sleep -Seconds 90
+          $handle.Close()
+          return 'held'
+        }
+      } catch { }
+      Start-Sleep -Milliseconds 100
+    }
+    return 'never held'
+  } -ArgumentList $ce6.Autorun
+  $heldId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 3
+  $r6 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce6.Exe, '-OutDir', $out6, '-Force')
+  Stop-Job -Job $lockJob -ErrorAction SilentlyContinue
+  Remove-Job -Job $lockJob -Force -ErrorAction SilentlyContinue
+  Check 'copy failure: exit 7' ($r6.Code -eq 7) "exit=$($r6.Code)"
+  Check 'copy failure: banner printed' ($r6.Output -match 'AUTORUN FILE LEFT CHANGED') ''
+  Check 'copy failure: NOT RESTORED came from an exception, not a missing backup' (($r6.Output -match 'NOT RESTORED: .+') -and -not ($r6.Output -match 'the backup is gone')) ''
+  Check 'copy failure: the backup was still there' ($null -ne (Get-ChildItem -LiteralPath $out6 -Filter 'autorun-backup-*.lua' -ErrorAction SilentlyContinue)) ''
+  Check 'copy failure: run.txt records exit 7' ((Get-RecordValue -Path (Join-Path $out6 'run.txt') -Key 'exit code') -eq '7') (Get-RecordValue -Path (Join-Path $out6 'run.txt') -Key 'exit code')
+  Check 'copy failure: the sentinel was not put back' ((Get-Content -LiteralPath $ce6.Autorun -Raw).TrimEnd() -ne $sentinel) ''
+  Stop-Process -Id $heldId -Force -ErrorAction SilentlyContinue
 }
 finally {
   Stop-Tracked

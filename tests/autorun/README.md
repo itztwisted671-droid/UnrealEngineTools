@@ -130,7 +130,8 @@ attach log and capture the way the Lua files would. The runner's `-OutDir` is in
 `%TEMP%`, so nothing outside it is written. The cases cover the wait (found and timed out), a refusal
 without `-no-eac`, the false-allow warning, the capture name built from both builds, `run.txt`, the
 kill scope (its own Cheat Engine stopped, another one left alone), and autorun restore and removal,
-including the failed restore where the backup is gone: that case asserts the `AUTORUN FILE LEFT
+including both failed-restore branches — the backup deleted mid-run, and the backup intact while the
+copy back throws because another process holds the file open. Both assert the `AUTORUN FILE LEFT
 CHANGED` banner and exit 7 even though the capture finished.
 
 Run it alone with
