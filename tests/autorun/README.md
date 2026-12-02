@@ -83,8 +83,11 @@ so a failed run can be audited without keeping the console output.
 The capture is judged twice as part of the run, and each judgement gets its own line, because they
 answer different questions. Once the capture has finished, `scan-mcc.ps1` calls
 `tests/verify-capture.js` on it and records `capture verdict` — the sections the doc needs, the hashes
-the run used and the record that ties them together — as `pass (n checks)`, `fail: …`,
-`not judged (no capture finished)`, or `not checked (…)` when no `node` or `bun` is on `PATH`. It
+the run used and the record that ties them together — as `pass (n checks)`, `fail: n checks failed: …`,
+`not judged (no capture finished)`, or `not checked (…)` when no `node` or `bun` is on `PATH`. A
+failing verdict is bounded in the record: it names the count and the first two failures, cut short,
+while the console lists every failing check, so a capture that contradicts a dozen claims does not
+write a paragraph into `run.txt`. It
 then calls the same verifier again with `--sections-only --claims` and records `claims verdict`: how
 that capture stands against the numbers 5.4, 5.4.1 and 5.5 quote. A capture from another build can
 satisfy every section and still disagree with those numbers, and then only `claims verdict` fails.

@@ -448,7 +448,8 @@ try {
   Check 'other build: the capture verdict still passes' ($verdict14 -like 'pass (*checks)') $verdict14
   $claims14 = Get-RecordValue -Path (Join-Path $out14 'run.txt') -Key 'claims verdict'
   Check 'other build: the claims verdict fails' ($claims14 -like 'fail:*') $claims14
-  Check 'other build: it names a number that does not match' ($claims14 -match '5\.4\.1: 3 present rows|5\.4\.1: the tally reads') $claims14
+  Check 'other build: the record keeps the count and the first failures' (($claims14 -match '^fail: \d+ checks failed: ') -and ($claims14 -match '\(and \d+ more\)$') -and ($claims14.Length -lt 300)) $claims14
+  Check 'other build: the console still lists every failure' ($r14.Output -match '  FAIL 5\.4\.1: 3 present rows') ''
   Check 'other build: both lines are printed' (($r14.Output -match 'capture verdict: pass \(\d+ checks\)') -and ($r14.Output -match 'claims verdict: FAIL')) ''
   Stop-Process -Id $otherId -Force -ErrorAction SilentlyContinue
 } finally {

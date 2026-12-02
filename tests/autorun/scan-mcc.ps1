@@ -182,11 +182,17 @@ function Invoke-CaptureVerifier {
     Write-Host "$what verdict: $verdict"
     return $verdict
   }
-  $why = (($text -split "`r?`n") | Where-Object { $_ -match '^FAIL ' }) -join ' | '
-  if (-not $why) { $why = "the verifier exited $code" }
+  # Every failing check is printed; the record keeps the count and the first two, cut short, so a
+  # capture from another build does not write a paragraph into run.txt.
+  $fails = @(($text -split "`r?`n") | Where-Object { $_ -match '^FAIL ' } | ForEach-Object { $_ -replace '^FAIL\s+', '' })
   Write-Host "$what verdict: FAIL"
-  Write-Host "  $why"
-  return "fail: $why"
+  foreach ($line in $fails) { Write-Host "  FAIL $line" }
+  if ($fails.Count -eq 0) { return "fail: the verifier exited $code" }
+  $shown = @($fails | Select-Object -First 2 | ForEach-Object { if ($_.Length -gt 120) { $_.Substring(0, 120) + '...' } else { $_ } })
+  $more = $fails.Count - $shown.Count
+  $why = ($shown -join ' | ')
+  if ($more -gt 0) { $why = "$why (and $more more)" }
+  return "fail: $($fails.Count) checks failed: $why"
 }
 
 # Names of this process's ancestors, nearest first. Stops where the chain breaks: a
