@@ -186,8 +186,10 @@ node tests/verify-capture.js --capture "%TEMP%\ue-preflight\run-capture-7.7-1.35
 
 Given a capture, it looks for `run.txt` beside it and checks that the record names this capture
 and carries the same hashes, which is what ties the log to the driver and scripts that produced
-it: `scan-mcc.ps1` now writes a `script hashes` line for that purpose. A capture with no run
-record, or one made before that line existed, fails the provenance checks; `--sections-only`
+it: `scan-mcc.ps1` now writes a `script hashes` line for that purpose. The same read compares the
+record's `doc sha256` with the `PREFLIGHT_VERIFY.md` it was given, and fails when they differ, so a
+verdict cannot name a revision of the prose it was not taken against. A capture with no run
+record, or one made before those lines existed, fails the provenance checks; `--sections-only`
 judges the sections and the hash file alone and says so in its output. Exit 0 when it passes, 1
 when it does not, 2 on bad usage.
 

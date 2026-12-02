@@ -473,6 +473,14 @@ function readHashes(hashesPath) {
   return entries;
 }
 
+// The doc hash a record carries: '<sha256>  PREFLIGHT_VERIFY.md', null when it carries none.
+function recordedDocHash(record) {
+  const line = String(record['doc sha256'] || '').trim();
+  if (!line) return null;
+  const m = line.match(/^([0-9a-fA-F]{64})(?:\s+(\S+))?$/);
+  return m ? { hash: m[1].toLowerCase(), name: m[2] || null } : null;
+}
+
 // The same list as recorded in run.txt, where entries are joined with '; '.
 function parseRecordedHashes(value) {
   const entries = [];
@@ -626,6 +634,17 @@ function main(argv) {
         check('the run used the scripts script-hashes.txt names', good, good ? told.length + ' hashes' : [absent.length ? 'missing: ' + absent.join(', ') : '', extra.length ? 'not in script-hashes.txt: ' + extra.join(', ') : ''].filter(Boolean).join('; '));
         const toldDriver = told.find((e) => e.name.endsWith('preflight_driver.lua'));
         check('the run recorded a driver hash', Boolean(toldDriver), toldDriver ? toldDriver.hash : 'no driver entry on the run record');
+      }
+
+      // The prose this verdict was taken against, named by the record: a verdict that cites a revision
+      // it did not read is worse than one that cites nothing, so the two hashes have to agree.
+      const docHash = recordedDocHash(record);
+      const readHash = sha256(args.doc);
+      if (!docHash) {
+        fail('the run record\'s doc hash matches the prose it was judged against', 'no doc sha256 line in ' + path.basename(runPath) + ' (scan-mcc.ps1 writes it; a run made before that does not have one)');
+      } else {
+        const agree = docHash.hash === readHash;
+        check('the run record\'s doc hash matches the prose it was judged against', agree, agree ? docHash.hash.slice(0, 12) + '…' : 'records ' + docHash.hash.slice(0, 12) + '…, read ' + readHash.slice(0, 12) + '…');
       }
     }
   } else {

@@ -12,6 +12,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const TESTS = __dirname;
@@ -46,6 +47,11 @@ function recordedHashes() {
     });
 }
 
+// The hash of the prose a truthful record has to name.
+function docHash() {
+  return crypto.createHash('sha256').update(fs.readFileSync(path.join(REPO, 'PREFLIGHT_VERIFY.md'))).digest('hex');
+}
+
 // A capture plus the run record that claims to have produced it.
 function buildFixture(dir, opts) {
   fs.mkdirSync(dir, { recursive: true });
@@ -63,6 +69,10 @@ function buildFixture(dir, opts) {
     'exit code:              0',
     'script hashes:          ' + entries.map((e) => e.hash + '  ' + e.name).join('; '),
   ];
+  if (!opts.docDrop) {
+    const hash = docHash();
+    record.push('doc sha256:             ' + (opts.docAlter ? 'ff' + hash.slice(2) : hash) + '  PREFLIGHT_VERIFY.md');
+  }
   fs.writeFileSync(path.join(dir, 'run.txt'), record.join('\r\n') + '\r\n', 'utf8');
   return capture;
 }
@@ -80,6 +90,7 @@ try {
   check('truthful record: the hashes are reported as matching', /ok {3}the run used the scripts script-hashes\.txt names/.test(good.out), good.out);
   check('truthful record: the driver hash is reported', /ok {3}the run recorded a driver hash: [0-9a-f]{64}/.test(good.out), good.out);
   check('truthful record: the capture is named back', /ok {3}the run record names this capture/.test(good.out), good.out);
+  check('truthful record: the doc hash is compared', /ok {3}the run record's doc hash matches the prose it was judged against: [0-9a-f]{12}/.test(good.out), good.out);
 
   const altered = verify(buildFixture(path.join(sandbox, 'altered'), { alter: true }));
   check('altered hash in the record: exit 1', altered.code === 1, 'exit=' + altered.code);
@@ -92,6 +103,14 @@ try {
   const shortRecord = verify(buildFixture(path.join(sandbox, 'dropped'), { drop: true }));
   check('record missing an entry: exit 1', shortRecord.code === 1, 'exit=' + shortRecord.code);
   check('record missing an entry: names what is absent', /FAIL the run used the scripts script-hashes\.txt names: missing: [0-9a-f]{64} /.test(shortRecord.out), shortRecord.out);
+
+  const otherDoc = verify(buildFixture(path.join(sandbox, 'other-doc'), { docAlter: true }));
+  check('a record naming another doc revision: exit 1', otherDoc.code === 1, 'exit=' + otherDoc.code);
+  check('a record naming another doc revision: names both hashes', /FAIL the run record's doc hash matches the prose it was judged against: records ff[0-9a-f]{10}…, read [0-9a-f]{12}…/.test(otherDoc.out), otherDoc.out);
+
+  const noDoc = verify(buildFixture(path.join(sandbox, 'no-doc-hash'), { docDrop: true }));
+  check('a record with no doc hash: exit 1', noDoc.code === 1, 'exit=' + noDoc.code);
+  check('a record with no doc hash: says what is missing', /FAIL the run record's doc hash matches the prose it was judged against: no doc sha256 line/.test(noDoc.out), noDoc.out);
 
   const noRecord = verify(buildFixture(path.join(sandbox, 'no-record'), { record: false }));
   check('no run record: exit 1', noRecord.code === 1, 'exit=' + noRecord.code);
