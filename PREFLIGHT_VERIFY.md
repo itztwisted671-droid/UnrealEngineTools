@@ -100,7 +100,7 @@ registerStructureDissectOverride2=savedRegister
 dofile(dir..'UEInfoScanner.LUA')
 ```
 
-Both negative runs also work unmodified on public Cheat Engine 7.5, which lacks all five APIs; there the dissect guard names all three it needs, comma-separated in argument order: `registerStructureDissectOverride2, getElementByOffsetExact, DoNotAutoExpand`.
+Both negative runs also work unmodified on public Cheat Engine 7.5, which lacks all five APIs. There the dissect guard names the two absences it can prove — `registerStructureDissectOverride2, getElementByOffsetExact` — because 7.5's elements accept any property name, so `DoNotAutoExpand` reads `unknown` rather than `missing` (see 5.3).
 
 ## 5. Real-session checklist
 
@@ -130,7 +130,7 @@ dofile(dir..'UEAPIPreflightSelfTest.LUA')
 
 Find which half failed with the four lines from step 2 — both `NoSuchThing` lines must print `false`; whichever prints `true` is the broken assumption.
 
-- **Property write accepted silently**: the `DoNotAutoExpand` row can then only ever say `present`, so treat that row as unknown. Confirm by hand in the dissect window, or against the Cheat Engine release that introduced the property.
+- **Property write accepted silently**: the probe writes a name that cannot exist before trusting the answer, so on such a build the `DoNotAutoExpand` row reads `unknown` and never blocks a script. Confirm by hand in the dissect window, or against the Cheat Engine release that introduced the property.
 - **Unknown member read returns nil instead of raising**: the member rows still distinguish present from absent, but a `MISSING` could be a swallowed error. Confirm with `print(type(s.getElementByOffsetExact))` — `function` or `nil`.
 - **A present API reported `MISSING`**: read the error text. Anything other than an unknown member means the probe's assumption is wrong for that build, so note the message before trusting the pre-flight verdict for that member.
 
