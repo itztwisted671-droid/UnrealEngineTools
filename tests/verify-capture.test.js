@@ -142,6 +142,21 @@ try {
   check('5.4.1: both guards are checked against the log', /ok {3}5\.4\.1: the scanner guard reads true \/ nil/.test(agreement.out), agreement.out);
   check('5.4.1: the log it names is checked, not assumed', /ok {3}5\.4\.1: the log it names is the one being judged: logs\/7\.7\.0\.10621-2026-12-02\.log/.test(agreement.out), agreement.out);
 
+  // --- the marker list is pinned, not derived from the doc -------------------
+  check('the doc quotes every pinned marker', /ok {3}the doc quotes every marker a capture must have: 17 markers/.test(agreement.out), agreement.out);
+  // A line dropped from the block and from the capture together used to shrink the requirement and
+  // still pass; with the list pinned in the verifier, both sides are judged against it.
+  const cutDoc = path.join(sandbox, 'cut-marker', 'PREFLIGHT_VERIFY.md');
+  const cutLog = path.join(sandbox, 'cut-marker', 'cut-capture.txt');
+  fs.mkdirSync(path.dirname(cutDoc), { recursive: true });
+  fs.writeFileSync(cutDoc, docText.replace(/\r?\n *dialogs total=[^\r\n]*/g, ''), 'utf8');
+  fs.writeFileSync(cutLog, fs.readFileSync(LOG, 'utf8').replace(/^dialogs total=[^\r\n]*\r?\n/m, ''), 'utf8');
+  const cut = spawnSync(process.execPath, [VERIFIER, '--capture', cutLog, '--sections-only', '--doc', cutDoc], { encoding: 'utf8' });
+  const cutOut = (cut.stdout || '') + (cut.stderr || '');
+  check('a marker dropped from both the doc and the capture still fails', cut.status === 1, 'exit=' + cut.status + '\n' + cutOut);
+  check('the pinned list names the marker the capture lost', /FAIL the capture has every required section: missing: dialogs total=/.test(cutOut), cutOut);
+  check('and names the marker the doc lost', /FAIL the doc quotes every marker a capture must have: missing: dialogs total=/.test(cutOut), cutOut);
+
   // --- a block with no committed log has to say so -------------------------
   check('5.4 declares its block unbacked', /ok {3}5\.4: a section with no committed log is marked unbacked/.test(agreement.out), agreement.out);
   check('5.5 declares its block unbacked', /ok {3}5\.5: a section with no committed log is marked unbacked/.test(agreement.out), agreement.out);

@@ -70,6 +70,19 @@ function markerOf(line) {
   return text;
 }
 
+// The markers a capture must contain, in the order a run prints them. Pinned here rather than read out
+// of PREFLIGHT_VERIFY.md: deriving them from the doc's own blocks meant that dropping a line from both
+// the block and the capture shrank what a capture had to contain, and the check still passed. A new
+// line the driver emits is a deliberate edit to this list, which is the point of having it.
+const REQUIRED_MARKERS = [
+  'ce=', '_VERSION=',
+  'scanner load ok=', 'type CheckUEAPIStatus=', 'dialogs after scanner load=',
+  'raw globals:', 'statuses:', 'scanner guard ->',
+  'dissect load ok=', 'dialogs after dissect load=', 'dissect registration:', 'dissect guard ->',
+  'self-test:', 'self-test ok=', 'dialogs total=',
+  'element write control:', 'done',
+];
+
 // Sections 5.4 and 5.5 (and 5.4.1, which has no block of its own) in doc order, deduplicated.
 function sectionMarkers(text) {
   const lines = text.split(/\r?\n/);
@@ -657,6 +670,10 @@ function main(argv) {
   }
   const markers = sectionMarkers(docText);
   check('PREFLIGHT_VERIFY.md 5.4 and 5.5 quote the capture sections', markers.length > 0, markers.length + ' sections');
+  // The doc has to quote every pinned marker too: a block trimmed to match a capture that lost a line
+  // would otherwise make the same loss invisible from both sides.
+  const docMissing = REQUIRED_MARKERS.filter((marker) => !markers.includes(marker));
+  check('the doc quotes every marker a capture must have', docMissing.length === 0, docMissing.length ? 'missing: ' + docMissing.join(', ') : REQUIRED_MARKERS.length + ' markers');
   // Whether each section's evidence is a committed capture or only a transcription of one.
   checkUnbacked(docText);
   // And whether its heading agrees with the marker that answer put on the block.
@@ -665,8 +682,8 @@ function main(argv) {
   checkMeasuredCitations(docText);
 
   const lines = fs.readFileSync(capturePath, 'utf8').split(/\r?\n/).map((l) => l.replace(/\s+$/, ''));
-  const missing = markers.filter((marker) => !lines.some((line) => line.startsWith(marker)));
-  check('the capture has every required section', missing.length === 0, missing.length ? 'missing: ' + missing.join(', ') : markers.length + ' sections');
+  const missing = REQUIRED_MARKERS.filter((marker) => !lines.some((line) => line.startsWith(marker)));
+  check('the capture has every required section', missing.length === 0, missing.length ? 'missing: ' + missing.join(', ') : REQUIRED_MARKERS.length + ' sections');
 
   const lastLine = lines.filter((line) => line.trim()).pop() || '';
   check('the capture ends with done', lastLine === 'done', lastLine === 'done' ? '' : 'last line: ' + lastLine);
