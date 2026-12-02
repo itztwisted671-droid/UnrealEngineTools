@@ -178,6 +178,15 @@ try {
   const orphan55 = claims(rewritten('orphan-55', '- `ce=7.51` is what', '- A reworded sentence with no claim in it.\n- `ce=7.51` is what'));
   check('5.5: a bullet no rule understands fails', orphan55.code === 1, 'exit=' + orphan55.code);
   check('5.5: it names the bullet that escaped', /FAIL 5\.5: this bullet is checked by a rule: no rule matched: A reworded sentence/.test(orphan55.out), orphan55.out);
+
+  // --- the table itself, against all three sections -----------------------
+  check('every rule is reported as used', (agreement.out.match(/ok {3}a bullet uses the rule for /g) || []).length === 17, agreement.out);
+  check('a rule is named, with the count of bullets that matched it', /ok {3}a bullet uses the rule for 5\.4: both guards are quiet, each with its own verdict: 1 bullet/.test(agreement.out), agreement.out);
+
+  // A rule can go stale from either side: the prose stops saying what the matcher reads.
+  const staleRule = claims(rewritten('stale-rule', 'Both guards are quiet (`true` for the scanner list, `true` for the dissect list).', 'Both guards are quiet.'));
+  check('a rule no bullet uses fails', staleRule.code === 1, 'exit=' + staleRule.code);
+  check('it names the rule nothing uses', /FAIL a bullet uses the rule for 5\.4: both guards are quiet, each with its own verdict: no bullet under 5\.4, 5\.4\.1 or 5\.5 matches it/.test(staleRule.out), staleRule.out);
 } finally {
   fs.rmSync(sandbox, { recursive: true, force: true });
 }

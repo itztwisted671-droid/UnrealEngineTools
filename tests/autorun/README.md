@@ -196,8 +196,10 @@ must match the block, the dialog count must equal both the `dialogs total=` tall
 `DoNotAutoExpand` advisory line must exist with no row, and the registration call must have returned
 the value quoted. Every bullet in all three sections must also be recognised by one of those rules:
 a reworded or newly added one that matches none fails with `this bullet is checked by a rule`,
-instead of passing because nothing examined it. Rewrite a claim, the block, the log or a bullet and
-the check fails, so no section can drift from what it quotes.
+instead of passing because nothing examined it. The table is checked the other way round too, once
+all three sections are read: a rule that no bullet matches fails with `a bullet uses the rule for`,
+so a matcher the prose has moved away from cannot sit in it untested. Rewrite a claim, the block,
+the log or a bullet and the check fails, so no section can drift from what it quotes.
 
 `tests/run.sh` runs it on the committed 7.7 log with
 `--sections-only`, so the parser and the hash file cannot rot unnoticed, and then runs

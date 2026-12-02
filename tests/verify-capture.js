@@ -5,7 +5,8 @@
 //   * script-hashes.txt still matches the files it names;
 //   * the run record beside the capture carries those same hashes, which is what ties the
 //     capture - driver included - to the scripts the file describes.
-// With --claims it also holds the bullets under 5.4, 5.4.1 and 5.5 to the capture each quotes.
+// With --claims it also holds the bullets under 5.4, 5.4.1 and 5.5 to the capture each quotes, and
+// fails a claim rule that no bullet in them uses.
 //
 //   node tests/verify-capture.js --capture logs/7.7.0.10621-2026-12-02.log --sections-only
 //   node tests/verify-capture.js --capture "%TEMP%\ue-preflight\run-capture-7.7-1.3528.txt"
@@ -134,7 +135,8 @@ function fencedBlock(text, prefix) {
 // when the bullet is not this shape) and `run` holds them to the capture the bullet quotes, printing
 // one `check` line per claim. Every entry is tried for every bullet, so a bullet that quotes several
 // things is checked for each of them, and a bullet no entry recognises fails - which is what stops a
-// reworded bullet from escaping.
+// reworded bullet from escaping. Each entry names itself and has to be used by a bullet somewhere in
+// the doc, so a matcher the prose has moved away from cannot sit here untested.
 
 const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 
@@ -163,7 +165,7 @@ function presentCountRule(sentence, { label, own, check }) {
 
 const CLAIM_RULES = [
   {
-    // 5.4.1: a member dropped from the list leaves no row and no guard line, only a note.
+    name: '5.4.1: a member dropped from the list leaves no row, only a note',
     match: (bullet) => bullet.match(/No `([A-Za-z0-9_]+)` row, and no guard line naming it/i),
     run: ([, name], { label, own, check }) => {
       const rows = own.filter((line) => isRow(line) && line.includes(name));
@@ -175,7 +177,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.4.1: both guards end in the same value.
+    name: '5.4.1: both guard lines end in the same value',
     match: (bullet) => bullet.match(/Both guard lines read `([^`]+)`/i),
     run: ([, want], { label, own, check }) => {
       const scanner = guardTail(own, 'scanner');
@@ -185,7 +187,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.4: each guard has its own quiet verdict.
+    name: '5.4: both guards are quiet, each with its own verdict',
     match: (bullet) => bullet.match(/Both guards are quiet \(`([^`]+)` for the scanner list, `([^`]+)` for the dissect list\)/i),
     run: ([, scannerWants, dissectWants], { label, own, check }) => {
       const verdict = (tail) => (tail === null ? null : tail.split(' / ')[0]);
@@ -196,15 +198,17 @@ const CLAIM_RULES = [
     },
   },
   {
+    name: '5.4: a count of rows that are `present`',
     match: (bullet) => numbered(bullet, /(\w+) rows are `present`/i),
     run: presentCountRule,
   },
   {
+    name: '5.4.1: a count written "three `present` rows"',
     match: (bullet) => numbered(bullet, /(\w+) `present` rows/i),
     run: presentCountRule,
   },
   {
-    // 5.4: a status row keeps the value the prose gives it.
+    name: '5.4: a status row stays the value the prose gives it',
     match: (bullet) => bullet.match(/`(\w+)` stays `(\w+)`/),
     run: ([, name, value], { label, own, check }) => {
       const good = hasRow(own, name, value);
@@ -212,7 +216,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.4: one name, one value as a global and another in the status list.
+    name: '5.4: one name, a global value and a listed value',
     match: (bullet) => bullet.match(/`(\w+)` is `(\w+)` as a global and still `(\w+)`/),
     run: ([, name, asGlobal, inList], { label, own, check }) => {
       const asGlobalRow = hasRow(own, name, asGlobal);
@@ -222,7 +226,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.4: that capture predates the tally, so a tally in it would make the note wrong.
+    name: '5.4: no dialog tally, because that capture predates it',
     match: (bullet) => bullet.match(/has no dialog tally/i),
     run: (_, { label, own, check }) => {
       const got = own.filter((line) => /^dialogs total=/.test(line));
@@ -230,6 +234,7 @@ const CLAIM_RULES = [
     },
   },
   {
+    name: '5.4: no messageDialog line at all',
     match: (bullet) => bullet.match(/absence of any `\[messageDialog\]` line/i),
     run: (_, { label, own, check }) => {
       const got = own.filter((line) => /^\[messageDialog\]/.test(line));
@@ -237,7 +242,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.5: the build lacks every API, and each guard asks only for what its own caller needs.
+    name: "5.5: both guards refuse, each naming only its caller's APIs",
     match: (bullet) => bullet.match(/Both guards refuse on this build and name only what their caller needs: the scanner asks for `([^`]+)`, the dissect guard for `([^`]+)` and `([^`]+)`/i),
     run: ([, only, first, second], { label, own, check }) => {
       const verdictOf = (line) => (line === null ? null : line.split(' / ')[0]);
@@ -253,7 +258,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.5: the count of dialogs, the tally and the moments they came at all have to agree.
+    name: '5.5: the dialog count, the tally and the moments agree',
     match: (bullet) => {
       const found = bullet.match(/(\w+) dialogs, at (\w+) different moments/i);
       return found && NUMBERS[found[1].toLowerCase()] && NUMBERS[found[2].toLowerCase()] ? found : null;
@@ -273,7 +278,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.5: a count line still reads the number the prose gives it.
+    name: '5.5: a count line stays at a number',
     match: (bullet) => bullet.match(/`([^`]+)` stays at (\d+)/),
     run: ([, which, at], { label, own, check }) => {
       const want = Number(at);
@@ -283,6 +288,7 @@ const CLAIM_RULES = [
     },
   },
   {
+    name: '5.5: a count of MISSING rows',
     match: (bullet) => numbered(bullet, /read (\w+) `MISSING`/i),
     run: (sentence, { label, own, check }) => {
       const want = NUMBERS[sentence[1].toLowerCase()];
@@ -291,7 +297,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.5: the property is noted, and the absence of a row is the point of the note.
+    name: '5.5: the advisory line is there and no row is',
     match: (bullet) => bullet.match(/The `([A-Za-z0-9_]+)` advisory line is there and no row is/i),
     run: ([, name], { label, own, check }) => {
       const rows = own.filter((line) => isRow(line) && line.includes(name));
@@ -301,7 +307,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.5: the version the self-test printed.
+    name: '5.5: the version the self-test printed',
     match: (bullet) => bullet.match(/`Cheat Engine: ([\d.]+)`/),
     run: ([, version], { label, own, check }) => {
       const printed = '[print] Cheat Engine: ' + version;
@@ -310,7 +316,7 @@ const CLAIM_RULES = [
     },
   },
   {
-    // 5.5: the registration call returned, whatever its caller then did with that.
+    name: '5.5: the registration attempt returned a value',
     match: (bullet) => bullet.match(/the registration attempt returned `([^`]+)`/i),
     run: ([, want], { label, own, check }) => {
       const line = own.find((l) => /^\s+call ok=\w+ returned=/.test(l));
@@ -319,6 +325,7 @@ const CLAIM_RULES = [
     },
   },
   {
+    name: 'a quoted literal is in the capture its sentence names',
     // A literal quoted as a capture line has to be in whichever capture its sentence names. This is
     // the broad rule, so it reports how many literals it checked: a bullet of nothing but plain
     // words must stay unrecognised rather than be waved through by the backticks it does not have.
@@ -348,6 +355,17 @@ const CLAIM_RULES = [
     },
   },
 ];
+
+// Every entry above has to be exercised by a bullet somewhere in the doc: one that no bullet matches is
+// either a sentence shape the prose stopped using or a matcher that stopped reading it, and either way
+// it would sit in the table untested. The three sections are judged together, because a rule belongs to
+// whichever section states the claim it reads.
+function checkRulesUsed(bullets) {
+  for (const rule of CLAIM_RULES) {
+    const used = bullets.filter((bullet) => rule.match(bullet)).length;
+    check('a bullet uses the rule for ' + rule.name, used > 0, used > 0 ? used + (used === 1 ? ' bullet' : ' bullets') : 'no bullet under 5.4, 5.4.1 or 5.5 matches it');
+  }
+}
 
 // Holds a section's prose to the capture it quotes, so a rewrite of either side has to agree with
 // the other. A literal in a sentence that names 5.5 is checked against 5.5's block, one that names
@@ -488,10 +506,15 @@ function main(argv) {
   // --- what 5.4, 5.4.1 and 5.5 say their captures show ---------------------
   if (args.claims) {
     const block55 = fencedBlock(docText, '5.5 ');
-    checkClaims({ label: '5.4.1', bullets: claimBullets(docText, /^5\.4\.1(\s|$)/), own: lines, ownName: 'the log', log: lines, blocks: { '5.5': block55 } });
-    checkClaims({ label: '5.4', bullets: claimBullets(docText, /^5\.4\s/), own: fencedBlock(docText, '5.4 '), log: lines, blocks: { '5.5': block55 } });
+    const bullets541 = claimBullets(docText, /^5\.4\.1(\s|$)/);
+    const bullets54 = claimBullets(docText, /^5\.4\s/);
+    const bullets55 = claimBullets(docText, /^5\.5(\s|$)/);
+    checkClaims({ label: '5.4.1', bullets: bullets541, own: lines, ownName: 'the log', log: lines, blocks: { '5.5': block55 } });
+    checkClaims({ label: '5.4', bullets: bullets54, own: fencedBlock(docText, '5.4 '), log: lines, blocks: { '5.5': block55 } });
     // 7.5 has no log file, so 5.5's bullets are held to the block they sit under.
-    checkClaims({ label: '5.5', bullets: claimBullets(docText, /^5\.5(\s|$)/), own: block55, ownName: 'its own block', log: lines, blocks: { '5.5': block55 } });
+    checkClaims({ label: '5.5', bullets: bullets55, own: block55, ownName: 'its own block', log: lines, blocks: { '5.5': block55 } });
+    // The table itself, against every bullet in the three sections at once.
+    checkRulesUsed([...bullets541, ...bullets54, ...bullets55]);
   }
 
   // --- the hashes it claims ------------------------------------------------
