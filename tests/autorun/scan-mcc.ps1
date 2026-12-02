@@ -71,16 +71,25 @@ function Stop-ProcessTree {
 }
 
 # Put back the autorun file this run displaced, or remove the copy it added.
+# Anything starting with 'NOT' means the autorun folder was left changed.
 function Restore-AutorunCopy {
   param([string]$Backup, [string]$Path, [bool]$HadOriginal)
   if ($HadOriginal) {
-    if ($Backup -and (Test-Path -LiteralPath $Backup)) {
-      Copy-Item -LiteralPath $Backup -Destination $Path -Force
-      return 'restored the file that was here before'
+    if (-not ($Backup -and (Test-Path -LiteralPath $Backup))) {
+      return 'NOT RESTORED: the backup is gone'
     }
-    return 'NOT RESTORED: the backup is gone'
+    try {
+      Copy-Item -LiteralPath $Backup -Destination $Path -Force -ErrorAction Stop
+    } catch {
+      return "NOT RESTORED: $($_.Exception.Message)"
+    }
+    if (-not (Test-Path -LiteralPath $Path)) { return 'NOT RESTORED: the copy left no file behind' }
+    return 'restored the file that was here before'
   }
-  if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $Path) {
+    Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $Path) { return 'NOT REMOVED: the installed copy is still there' }
+  }
   return 'removed the copy this run installed'
 }
 
@@ -228,7 +237,25 @@ if (Get-Process -Id $ceId -ErrorAction SilentlyContinue) {
 } else {
   Write-Host "Cheat Engine pid $ceId had already exited; nothing stopped"
 }
-Write-Host ("autorun: " + (Restore-AutorunCopy -Backup $autorunBackup -Path $autorun -HadOriginal $hadAutorun))
+# A lost autorun file outranks the scan result: exit 7 wins over 0 and 6.
+function Get-RunExitCode {
+  param([bool]$RestoreFailed, [bool]$Finished)
+  if ($RestoreFailed) { return 7 }
+  if ($Finished) { return 0 }
+  return 6
+}
+
+$restoreMsg = Restore-AutorunCopy -Backup $autorunBackup -Path $autorun -HadOriginal $hadAutorun
+Write-Host ("autorun: " + $restoreMsg)
+$restoreFailed = $restoreMsg -like 'NOT*'
+if ($restoreFailed) {
+  Write-Host "###############################################################"
+  Write-Host "AUTORUN FILE LEFT CHANGED: $restoreMsg"
+  Write-Host "$autorun was written by this run and its previous contents were not put back."
+  Write-Host "$(if ($autorunBackup) { "Backup: $autorunBackup" } else { 'No backup was made.' })"
+  Write-Host "Check that file before trusting Cheat Engine's autorun folder again. Exiting 7."
+  Write-Host "###############################################################"
+}
 
 # --- 4. logs -----------------------------------------------------------------
 Write-Host "== 4. attach log ($attach)"
@@ -236,4 +263,4 @@ if (Test-Path $attach) { Get-Content -LiteralPath $attach } else { Write-Host "(
 Write-Host "== 5. capture ($capture)"
 if (Test-Path $capture) { Get-Content -LiteralPath $capture } else { Write-Host "(no capture)" }
 
-if ($finished) { exit 0 } else { exit 6 }
+exit (Get-RunExitCode -RestoreFailed $restoreFailed -Finished $finished)

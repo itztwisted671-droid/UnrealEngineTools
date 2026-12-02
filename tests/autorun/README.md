@@ -63,7 +63,9 @@ module is loaded: the flag alone has been seen with anti-cheat still live, and t
 only reads when elevated. Flags: `-DryRun` prints the configured lines and writes nothing,
 `-ConfigureOnly` writes them without launching Cheat Engine, `-Force` overrides the refusals.
 Exit codes: 2 game missing or scripts missing, 3 not verifiably anti-cheat-free, 4 no Cheat Engine
-or no `autorun` folder, 5 `autorun` copy already present, 6 the run ended without `done`.
+or no `autorun` folder, 5 `autorun` copy already present, 6 the run ended without `done`, 7 the
+`autorun` folder could not be put back the way it was found. Exit 7 wins over the capture result:
+if the backup could not be restored the run fails even when the scan itself finished.
 
 ## Hashes and the archived logs
 
