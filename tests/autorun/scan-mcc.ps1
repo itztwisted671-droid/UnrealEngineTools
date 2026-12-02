@@ -16,6 +16,12 @@
     ... -Target foo.exe -CheatEngine 'C:\path\to\cheatengine-x86_64.exe'
     ... -Wait 180        wait for the game instead of exiting 2 straight away
     ... -Timeout 120     cap the wait for the capture (default 600 seconds)
+
+  The run ends with two judgements of the capture it produced, both printed and recorded and
+  neither changing the exit code: capture verdict (the sections the doc needs, the hashes this run
+  used, and the record that ties them together) and claims verdict (how the capture stands against
+  the numbers 5.4, 5.4.1 and 5.5 quote). They are separate because a capture from another build can
+  have every section and still disagree with those numbers.
 #>
 param(
   [string]$Target = 'MCC-Win64-Shipping.exe',
@@ -136,14 +142,18 @@ function Get-ScriptHashes {
 }
 
 # Judge a finished capture with tests/verify-capture.js and return the one-line verdict for the
-# run record. Nothing here changes the exit code: the capture is judged, not gated.
+# run record. Nothing here changes the exit code: the capture is judged, not gated. -Claims asks the
+# other question - how this capture stands against the numbers 5.4, 5.4.1 and 5.5 quote - so the two
+# verdicts are recorded apart: a capture from another build can have every section and still
+# disagree with those numbers, and only the claims line should fail for that.
 function Invoke-CaptureVerifier {
-  param([string]$CapturePath)
+  param([string]$CapturePath, [switch]$Claims)
+  $what = if ($Claims) { 'claims' } else { 'capture' }
   # An unjudged capture is said out loud, not just recorded: silence here would look like a pass.
   $verifier = Join-Path $repo 'tests\verify-capture.js'
   if (-not (Test-Path -LiteralPath $verifier)) {
     $missing = 'not checked (tests/verify-capture.js is missing)'
-    Write-Host "capture verdict: $missing"
+    Write-Host "$what verdict: $missing"
     return $missing
   }
   $js = $null
@@ -153,11 +163,15 @@ function Invoke-CaptureVerifier {
   }
   if (-not $js) {
     $missing = 'not checked (no node or bun on PATH)'
-    Write-Host "capture verdict: $missing"
+    Write-Host "$what verdict: $missing"
     return $missing
   }
+  # --sections-only keeps the claims line to the claims: saying which run produced the capture is
+  # the capture verdict's job, and it already did it by reading this same record.
+  $verifierArgs = @($verifier, '--capture', $CapturePath)
+  if ($Claims) { $verifierArgs += @('--sections-only', '--claims') }
   try {
-    $text = (& $js $verifier --capture $CapturePath 2>&1 | Out-String)
+    $text = (& $js @verifierArgs 2>&1 | Out-String)
     $code = $LASTEXITCODE
   } catch {
     return "not checked ($($_.Exception.Message))"
@@ -165,12 +179,12 @@ function Invoke-CaptureVerifier {
   $checks = [regex]::Match($text, '(\d+) checks passed').Groups[1].Value
   if ($code -eq 0) {
     $verdict = "pass ($checks checks)"
-    Write-Host "capture verdict: $verdict"
+    Write-Host "$what verdict: $verdict"
     return $verdict
   }
   $why = (($text -split "`r?`n") | Where-Object { $_ -match '^FAIL ' }) -join ' | '
   if (-not $why) { $why = "the verifier exited $code" }
-  Write-Host "capture verdict: FAIL"
+  Write-Host "$what verdict: FAIL"
   Write-Host "  $why"
   return "fail: $why"
 }
@@ -545,11 +559,14 @@ if ($restoreFailed) {
 # before the logs are echoed: it survives even if printing them fails.
 $exitCode = Get-RunExitCode -RestoreFailed $restoreFailed -Finished $finished
 $record['capture verdict'] = 'not judged (no capture finished)'
+$record['claims verdict']  = 'not judged (no capture finished)'
 Write-RunRecord -Code $exitCode | Out-Null
 # The verifier reads the record beside the capture, so it judges the same run.txt this run
-# leaves behind; the record is written again with what it said.
+# leaves behind; the record is written again with what it said. The claims are judged after the
+# capture is, against the same file, and neither verdict touches the exit code.
 if ($finished -and (Test-Path -LiteralPath $capture)) {
   $record['capture verdict'] = Invoke-CaptureVerifier -CapturePath $capture
+  $record['claims verdict']  = Invoke-CaptureVerifier -CapturePath $capture -Claims
   Write-RunRecord -Code $exitCode | Out-Null
 }
 

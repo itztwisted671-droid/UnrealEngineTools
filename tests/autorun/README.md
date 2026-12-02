@@ -75,16 +75,21 @@ only works from inside `tests/autorun`, and it looks for Cheat Engine in the usu
 version and sha256; the target's process name, pid, start time, executable path, file version and
 sha256; its command line; whether the module list could be read; whether `EasyAntiCheat` was loaded
 (`unknown`, not `no`, when the list could not be read); the capture path; the hashes of the driver
-and scripts the run used; the verdict of `tests/verify-capture.js` on the capture; and the final exit
-code. It is written for every run that gets as far as looking for the game, refusals included, so a
-failed run can be audited without keeping the console output.
+and scripts the run used; the two verdicts of `tests/verify-capture.js` on the capture; and the final
+exit code. It is written for every run that gets as far as looking for the game, refusals included,
+so a failed run can be audited without keeping the console output.
 
-The capture is judged as part of the run: once it has finished, `scan-mcc.ps1` calls
-`tests/verify-capture.js` on it and records `capture verdict` (`pass (n checks)`, `fail: …`,
-`not judged (no capture finished)`, or `not checked (…)` when no `node` or `bun` is on `PATH`). The
-verdict does not change the exit code: the run reports what it found, and a capture that is missing
-a section is visible in `run.txt` without a second command. Because the verifier reads `run.txt`
-itself, that file is written before the verdict is taken and rewritten with it.
+The capture is judged twice as part of the run, and each judgement gets its own line, because they
+answer different questions. Once the capture has finished, `scan-mcc.ps1` calls
+`tests/verify-capture.js` on it and records `capture verdict` — the sections the doc needs, the hashes
+the run used and the record that ties them together — as `pass (n checks)`, `fail: …`,
+`not judged (no capture finished)`, or `not checked (…)` when no `node` or `bun` is on `PATH`. It
+then calls the same verifier again with `--sections-only --claims` and records `claims verdict`: how
+that capture stands against the numbers 5.4, 5.4.1 and 5.5 quote. A capture from another build can
+satisfy every section and still disagree with those numbers, and then only `claims verdict` fails.
+Neither verdict changes the exit code: the run reports what it found, and what it found is visible
+in `run.txt` without a second command. Because the verifier reads `run.txt` itself, that file is
+written before the verdicts are taken and rewritten with them.
 
 The capture is named after both builds, `run-capture-<cheat engine version>-<game version>.txt`, so
 a log names the Cheat Engine and game versions that produced it; `unknown-game` appears when the game

@@ -87,6 +87,11 @@ if ($Mode -eq 'attachfailed') {
   # Writes a committed capture as its own, so the run's judgement of it can pass.
   Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=4242','openProcess ok=True opened=True','opened process id=4242') -Encoding ASCII
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'real.log') -Destination $log -Force
+} elseif ($Mode -eq 'blocklog') {
+  # Writes a capture the test cut out of the doc: the shape another build produces, with every
+  # section the verifier needs and none of the numbers 5.4.1 quotes.
+  Set-Content -LiteralPath $attach -Value @('target=stand-in','pid=4242','openProcess ok=True opened=True','opened process id=4242') -Encoding ASCII
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'other-build.log') -Destination $log -Force
 } else {
   # Delete the runner's autorun backup before the run can finish, so the restore that
   # follows has nothing to put back. Done first: no race with the runner's kill.
@@ -364,6 +369,9 @@ try {
   Check 'verdict: the run reports the pass' ($r11.Output -match 'capture verdict: pass \(\d+ checks\)') ''
   $capture11 = Join-Path $out11 ("run-capture-unknown-$targetTag.txt")
   Check 'verdict: the capture it judged is the committed log' ((Test-Path -LiteralPath $capture11) -and ((Get-Content -LiteralPath $capture11 -Raw) -match '_VERSION=Lua') -and ((Get-Content -LiteralPath $capture11 -Raw) -match '\bdone\b')) ''
+  $claims11 = Get-RecordValue -Path (Join-Path $out11 'run.txt') -Key 'claims verdict'
+  Check 'verdict: the claims are judged and recorded apart' ($claims11 -like 'pass (*checks)') $claims11
+  Check 'verdict: the run reports the claims pass' ($r11.Output -match 'claims verdict: pass \(\d+ checks\)') ''
   Stop-Process -Id $goodId -Force -ErrorAction SilentlyContinue
 
   # --- 12. no node and no bun: the capture is recorded as unjudged, and said out loud ----
@@ -382,6 +390,8 @@ try {
   Check 'no node or bun: run.txt records the capture as unjudged' ((Get-RecordValue -Path (Join-Path $out12 'run.txt') -Key 'capture verdict') -eq 'not checked (no node or bun on PATH)') (Get-RecordValue -Path (Join-Path $out12 'run.txt') -Key 'capture verdict')
   Check 'no node or bun: it is printed, not left silent' ($r12.Output -match 'capture verdict: not checked \(no node or bun on PATH\)') ''
   Check 'no node or bun: the capture is still written' (Test-Path -LiteralPath (Join-Path $out12 ("run-capture-unknown-$targetTag.txt"))) ''
+  Check 'no node or bun: the claims are recorded as unjudged too' ((Get-RecordValue -Path (Join-Path $out12 'run.txt') -Key 'claims verdict') -eq 'not checked (no node or bun on PATH)') (Get-RecordValue -Path (Join-Path $out12 'run.txt') -Key 'claims verdict')
+  Check 'no node or bun: the claims line is printed too' ($r12.Output -match 'claims verdict: not checked \(no node or bun on PATH\)') ''
   Stop-Process -Id $bareId -Force -ErrorAction SilentlyContinue
 
   # --- 13. the verifier itself is missing -----------------------------------
@@ -410,10 +420,33 @@ try {
   Check 'verifier missing: exit 0, the run itself is unaffected' ($code13 -eq 0) "exit=$code13"
   Check 'verifier missing: run.txt records the capture as unjudged' ((Get-RecordValue -Path (Join-Path $out13 'run.txt') -Key 'capture verdict') -eq 'not checked (tests/verify-capture.js is missing)') (Get-RecordValue -Path (Join-Path $out13 'run.txt') -Key 'capture verdict')
   Check 'verifier missing: it is printed, not left silent' ($text13 -match 'capture verdict: not checked \(tests/verify-capture\.js is missing\)') ''
-  Check 'verifier missing: the real verifier is untouched' ((Get-FileHash -LiteralPath $realVerifier -Algorithm SHA256).Hash -eq $realHash) ''
+    Check 'verifier missing: the real verifier is untouched' ((Get-FileHash -LiteralPath $realVerifier -Algorithm SHA256).Hash -eq $realHash) ''
+  Check 'verifier missing: the claims are unjudged too' ((Get-RecordValue -Path (Join-Path $out13 'run.txt') -Key 'claims verdict') -eq 'not checked (tests/verify-capture.js is missing)') (Get-RecordValue -Path (Join-Path $out13 'run.txt') -Key 'claims verdict')
+  Check 'verifier missing: the claims line is printed too' ($text13 -match 'claims verdict: not checked \(tests/verify-capture\.js is missing\)') ''
   Stop-Process -Id $orphanId -Force -ErrorAction SilentlyContinue
-}
-finally {
+
+  # --- 14. a capture from another build: sections pass, claims fail ---------
+  # The 5.5 block cut out of the doc has the shape a 7.5 run produces: every section the verifier
+  # goes looking for, and none of the numbers 5.4.1 quotes. Such a capture must not fail the run,
+  # which is the whole reason the claims are a second line and not part of the first.
+  $out14 = Join-Path $sandbox 'out14'
+  $ce14 = New-StubCheatEngine -Name 'ce14' -Mode 'blocklog' -OutDir $out14
+  $docText = Get-Content -LiteralPath (Join-Path (Split-Path -Parent (Split-Path -Parent $here)) 'PREFLIGHT_VERIFY.md') -Raw
+  $block55 = [regex]::Match($docText, '(?s)### 5\.5\b.*?```\r?\n(.*?)```').Groups[1].Value
+  Check 'other build: the doc yields a 5.5-shaped capture' (($block55 -match '_VERSION=Lua') -and ($block55 -match '(?m)^done\s*$')) ''
+  Set-Content -LiteralPath (Join-Path $ce14.Dir 'other-build.log') -Value $block55 -Encoding ASCII
+  $otherId = Start-StandIn -Exe $target -AntiCheatDisabled
+  Start-Sleep -Seconds 3
+  $r14 = Invoke-Runner -Arguments @('-Target', $targetName, '-CheatEngine', $ce14.Exe, '-OutDir', $out14, '-Wait', '30')
+  Check 'other build: exit 0, the claims do not fail the run' ($r14.Code -eq 0) "exit=$($r14.Code)"
+  $verdict14 = Get-RecordValue -Path (Join-Path $out14 'run.txt') -Key 'capture verdict'
+  Check 'other build: the capture verdict still passes' ($verdict14 -like 'pass (*checks)') $verdict14
+  $claims14 = Get-RecordValue -Path (Join-Path $out14 'run.txt') -Key 'claims verdict'
+  Check 'other build: the claims verdict fails' ($claims14 -like 'fail:*') $claims14
+  Check 'other build: it names a number that does not match' ($claims14 -match '5\.4\.1: 3 present rows|5\.4\.1: the tally reads') $claims14
+  Check 'other build: both lines are printed' (($r14.Output -match 'capture verdict: pass \(\d+ checks\)') -and ($r14.Output -match 'claims verdict: FAIL')) ''
+  Stop-Process -Id $otherId -Force -ErrorAction SilentlyContinue
+} finally {
   Stop-Tracked
   Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue
   if ($Keep) { Write-Host ("kept: " + $sandbox) }
