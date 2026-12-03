@@ -173,7 +173,14 @@ CHANGED` banner and exit 7 even though the capture finished.
 
 Run it alone with
 `powershell -NoProfile -ExecutionPolicy Bypass -File tests/autorun/scan-mcc.tests.ps1`; add `-Keep`
-to leave the sandbox and print its path.
+to leave the sandbox and print its path. `-Runner <path>` judges another copy of the runner instead,
+for a deliberate fault, and `-Emit <path>` writes the assertions and whether each ran as JSON.
+
+The run ends with an audit of that file's own assertions. Every `Check` written there has to have run
+in some case: a check no case reaches can neither pass nor fail, so it contributes nothing to the
+verdict while still looking like coverage. The four assertions about the antivirus warning are
+declared machine-dependent instead, because whether they run depends on a service being live on the
+machine. Adding a `Check` in a branch no case takes now fails the suite with the line it sits on.
 
 ## Hashes and the archived logs
 

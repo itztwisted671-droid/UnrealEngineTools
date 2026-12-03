@@ -11,21 +11,32 @@
   Usage:
     powershell -NoProfile -ExecutionPolicy Bypass -File tests/autorun/scan-mcc.tests.ps1
     ... -Keep     leave the sandbox behind and print its path
+    ... -Runner <path>  judge another copy of the runner, for a deliberate fault
+    ... -Emit <path>    write the assertions and whether each ran, as JSON
+
+  The run ends with an audit of this file: every assertion written here has to have run in
+  some case, or it is an assertion the totals cannot fail on. The four assertions about the
+  antivirus warning are declared machine-dependent instead, since they depend on a service
+  that is either live or not on the machine running this.
 #>
-param([switch]$Keep)
+param([switch]$Keep, [string]$Runner, [string]$Emit)
 
 $ErrorActionPreference = 'Stop'
 
 $here   = $PSScriptRoot
-$runner = Join-Path $here 'scan-mcc.ps1'
+$runner = if ($Runner) { (Resolve-Path -LiteralPath $Runner).Path } else { Join-Path $here 'scan-mcc.ps1' }
 if (-not (Test-Path -LiteralPath $runner)) { Write-Host "MISSING: $runner"; exit 2 }
 
 $script:pass = 0
 $script:fail = 0
 $script:tracked = New-Object System.Collections.ArrayList
+# Which assertions actually ran, by name, so the audit at the end can tell a written
+# assertion that no case reaches from one this machine happens to skip.
+$script:sites = @{}
 
 function Check {
   param([string]$Name, [bool]$Ok, [string]$Detail)
+  $script:sites[$Name] = if ($script:sites.ContainsKey($Name)) { $script:sites[$Name] + 1 } else { 1 }
   if ($Ok) { $script:pass++; Write-Host ("ok   " + $Name) }
   else { $script:fail++; Write-Host ("FAIL " + $Name); if ($Detail) { Write-Host ("     " + $Detail) } }
 }
@@ -500,6 +511,35 @@ try {
   Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue
   if ($Keep) { Write-Host ("kept: " + $sandbox) }
   else { Remove-Item -LiteralPath $sandbox -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# --- coverage of this file's own assertions ---------------------------------
+# A Check written here that no case reaches is invisible in the totals: it can never pass or
+# fail, so the suite says nothing about it. Every written assertion therefore has to have run
+# here, unless it is declared machine-dependent below with the reason it could not.
+$machineGated = @{
+  'warning: possible false allow printed on a pass'      = 'only when an antivirus service is live'
+  'warning: the machine-wide note is not repeated'       = 'only when an antivirus service is live'
+  'warning: run.txt records the false allow'             = 'only when an antivirus service is live'
+  'warning: none recorded when no EAC service is live'   = 'only when no antivirus service is live'
+}
+$written = @(Select-String -LiteralPath $PSCommandPath -Pattern "^\s*Check '" | ForEach-Object {
+  [pscustomobject]@{ Line = $_.LineNumber; Name = ([regex]::Match($_.Line, "Check '([^']+)'")).Groups[1].Value }
+})
+$writtenNames = @($written | ForEach-Object { $_.Name })
+$duplicates = @($writtenNames | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+$unreached = @($written | Where-Object {
+  -not $_.Name.StartsWith('audit:') -and
+  -not $machineGated.ContainsKey($_.Name) -and
+  -not $script:sites.ContainsKey($_.Name)
+})
+Check 'audit: no two assertions share a name' ($duplicates.Count -eq 0) ($duplicates -join ', ')
+Check 'audit: every assertion written here ran in some case' ($unreached.Count -eq 0) (($unreached | ForEach-Object { "line $($_.Line): $($_.Name)" }) -join ' | ')
+Write-Host ("audit: {0} assertions written, {1} ran, {2} machine-gated" -f $written.Count, $script:sites.Count, $machineGated.Count)
+foreach ($name in $machineGated.Keys | Sort-Object) { Write-Host ("       gated: $name ($($machineGated[$name]))") }
+if ($Emit) {
+  $sites = @($written | ForEach-Object { [pscustomobject]@{ name = $_.Name; line = $_.Line; ran = $script:sites.ContainsKey($_.Name); runs = $(if ($script:sites.ContainsKey($_.Name)) { $script:sites[$_.Name] } else { 0 }) } })
+  Set-Content -LiteralPath $Emit -Value (ConvertTo-Json -InputObject ([pscustomobject]@{ passed = $script:pass; failed = $script:fail; sites = $sites }) -Depth 5) -Encoding ASCII
 }
 
 Write-Host ""
