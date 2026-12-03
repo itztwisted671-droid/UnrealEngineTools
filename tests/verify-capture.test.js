@@ -40,15 +40,17 @@ function check(name, good, detail) {
 // undefined capture groups kept passing.
 const known = new Set();
 const madeToFail = new Set();
+const reachedSites = new Set();
 
 function recordNames(result) {
   const line = (result.out || '').split(/\r?\n/).find((l) => l.startsWith('#names '));
-  const judged = line ? JSON.parse(line.slice('#names '.length)) : { passed: [], failed: [] };
+  const judged = line ? JSON.parse(line.slice('#names '.length)) : { passed: [], failed: [], sites: [] };
   for (const n of judged.passed) known.add(n);
   for (const n of judged.failed) {
     known.add(n);
     madeToFail.add(n);
   }
+  for (const site of judged.sites || []) reachedSites.add(site);
   result.failedNames = judged.failed;
   return result;
 }
@@ -87,11 +89,9 @@ function buildFixture(dir, opts) {
     entries.push(...kept);
   }
   const named = opts.nameOther ? path.join(dir, 'run-capture-other.txt') : capture;
-  const record = [
-    'preflight run record',
-    'capture:                ' + named,
-    'exit code:              0',
-  ];
+  const record = ['preflight run record'];
+  if (!opts.noCapture) record.push('capture:                ' + named);
+  record.push('exit code:              0');
   if (!opts.noScriptHashes) record.push('script hashes:          ' + entries.map((e) => e.hash + '  ' + e.name).join('; '));
   if (!opts.docDrop) {
     const hash = docHash();
@@ -503,6 +503,9 @@ try {
   const noDriverHashes = recordedHashes().filter((e) => !e.name.endsWith('preflight_driver.lua')).map((e) => e.hash + '  ' + e.name).join('\n');
   expectFails('hashes: no driver entry', probe(['--capture', LOG, '--sections-only', '--hashes', writeMut('no-driver-hashes.txt', noDriverHashes + '\n')]), ['script-hashes.txt covers the driver']);
 
+  // The failure the archived capture really produces: full mode with no record beside it.
+  expectFails('full mode: no run record beside the capture', probe(['--capture', LOG]), ['the run record beside the capture exists']);
+
   // The hash file's own failure branches: unreadable, unparseable, empty.
   expectFails('hashes: no such file', probe(['--capture', LOG, '--sections-only', '--hashes', path.join(sandbox, 'no-such-hashes.txt')]), ['script-hashes.txt is readable']);
   expectFails('hashes: a line that is not a hash', probe(['--capture', LOG, '--sections-only', '--hashes', writeMut('junk-hashes.txt', 'not a hash line\n')]), ['script-hashes.txt lines are <sha256>  <name>']);
@@ -511,43 +514,49 @@ try {
   // And the record's own claims, which only the strict pass reads.
   expectFails('record: no script hashes line', verify(buildFixture(path.join(sandbox, 'no-script-hashes'), { noScriptHashes: true })), ['the run record carries the script hashes']);
   expectFails('record: no driver entry', verify(buildFixture(path.join(sandbox, 'no-driver-entry'), { dropDriver: true })), ['the run recorded a driver hash']);
+  expectFails('record: no capture line', verify(buildFixture(path.join(sandbox, 'no-capture-line'), { noCapture: true })), ['the run record names this capture']);
 
-  // The inventory only knows what ran, so a check no run reaches is invisible to it. This reads the
-  // verifier's own source: every fixed piece of a check name written there has to show up in a name
-  // that actually ran, otherwise the call never registered in any mode this suite exercises.
-  function callSites(source) {
-    const sites = [];
-    for (const call of source.matchAll(/\b(check|fail|pass)\(/g)) {
-      // The first argument only: everything after it is detail, which is free to differ.
-      let depth = 0;
-      let quote = null;
-      let arg = '';
-      for (let i = call.index + call[0].length; i < source.length; i++) {
-        const c = source[i];
-        if (quote) {
-          arg += c;
-          if (c === '\\') { arg += source[++i]; continue; }
-          if (c === quote) quote = null;
-          continue;
-        }
-        if (c === "'" || c === '"' || c === '`') { quote = c; arg += c; continue; }
-        if (c === '(') depth++;
-        else if (c === ')') { if (depth === 0) break; depth--; }
-        else if (c === ',' && depth === 0) break;
-        arg += c;
+  // The inventory only knows what ran, so a check no run reaches is invisible to it. The verifier
+  // reports the line each check is written on, so this compares those against the lines its own
+  // source has calls on. Nothing is inferred from names: a dead check whose name shares a shape with
+  // a live one matched it, and a fragment like ' present' turns up in names about dialogs.
+  // Comments mention check(), so they are blanked out first; newlines are kept, so line numbers hold.
+  function withoutComments(source) {
+    let out = '';
+    let quote = null;
+    for (let i = 0; i < source.length; i++) {
+      const c = source[i];
+      if (quote) {
+        out += c;
+        if (c === '\\') { out += source[++i]; continue; }
+        if (c === quote) quote = null;
+        continue;
       }
-      const fragments = [...arg.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'").replace(/\\\\/g, '\\'));
-      if (fragments.length) sites.push({ line: source.slice(0, call.index).split('\n').length, fragments });
+      if (c === "'" || c === '"' || c === '`') { quote = c; out += c; continue; }
+      if (c === '/' && source[i + 1] === '/') {
+        while (i < source.length && source[i] !== '\n') { out += ' '; i++; }
+        out += '\n';
+        continue;
+      }
+      if (c === '/' && source[i + 1] === '*') {
+        while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) { out += source[i] === '\n' ? '\n' : ' '; i++; }
+        out += '  ';
+        i++;
+        continue;
+      }
+      out += c;
     }
-    return sites;
+    return out;
   }
-  const sourceSites = callSites(fs.readFileSync(VERIFIER, 'utf8'));
-  const unreachable = [];
-  for (const site of sourceSites) {
-    const absent = site.fragments.filter((f) => f.length >= 4 && ![...known].some((n) => n.includes(f)));
-    if (absent.length) unreachable.push('line ' + site.line + ': ' + absent.join(', '));
-  }
-  check('every check written in the verifier is reached by a run', unreachable.length === 0, unreachable.length ? unreachable.join(' | ') : sourceSites.length + ' call sites');
+  const written = [];
+  withoutComments(fs.readFileSync(VERIFIER, 'utf8'))
+    .split('\n')
+    .forEach((text, i) => {
+      // The definitions declare the names; every other line with a call has to be reached.
+      if (/\b(check|fail|pass)\(/.test(text) && !/\bfunction\s+(check|fail|pass)\(/.test(text)) written.push(i + 1);
+    });
+  const unreached = written.filter((line) => !reachedSites.has(line));
+  check('every check written in the verifier is reached by a run', unreached.length === 0, unreached.length ? unreached.length + ' never reached: line ' + unreached.join(', line ') : written.length + ' call sites');
 
   const neverFailed = [...known].filter((n) => !madeToFail.has(n)).sort();
   check('every check that ran has a fixture that makes it fail', neverFailed.length === 0, neverFailed.length ? neverFailed.length + ' never failed: ' + neverFailed.join(' | ') : known.size + ' checks');

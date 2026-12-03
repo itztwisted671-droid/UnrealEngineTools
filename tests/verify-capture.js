@@ -28,25 +28,42 @@ const HASHES = path.join(REPO, 'tests', 'autorun', 'script-hashes.txt');
 let passed = 0;
 let failed = 0;
 
-// Every name this run judged, for the fixture suite: it needs the names without the detail, and it
-// has to know a check can fail, not only that one passed.
-const judged = { passed: [], failed: [] };
+// Every name and call site this run judged, for the fixture suite: it needs the names without the
+// detail, has to know a check can fail and not only that one passed, and has to know which written
+// call sites were reached at all.
+const judged = { passed: [], failed: [], sites: [] };
 
-function pass(name, detail) {
+// The line in this file the check is written on: the third frame here is the caller's call, because
+// the first is this function and the second is pass/fail/check. Counting beats matching names, which
+// cannot tell a dead check from a live one whose name happens to share its shape.
+function siteLine() {
+  const here = String(new Error().stack)
+    .split('\n')
+    .map((frame) => frame.match(/verify-capture\.js:(\d+):\d+/))
+    .filter(Boolean);
+  return here.length > 2 ? Number(here[2][1]) : 0;
+}
+
+function pass(name, detail, site) {
   passed++;
   judged.passed.push(name);
+  judged.sites.push(siteLine());
+  if (site) judged.sites.push(site);
   console.log('ok   ' + name + (detail ? ': ' + detail : ''));
 }
 
-function fail(name, detail) {
+function fail(name, detail, site) {
   failed++;
   judged.failed.push(name);
+  judged.sites.push(siteLine());
+  if (site) judged.sites.push(site);
   console.log('FAIL ' + name + (detail ? ': ' + detail : ''));
 }
 
 function check(name, good, detail) {
-  if (good) pass(name, detail);
-  else fail(name, detail);
+  const site = siteLine();
+  if (good) pass(name, detail, site);
+  else fail(name, detail, site);
 }
 
 function usage() {

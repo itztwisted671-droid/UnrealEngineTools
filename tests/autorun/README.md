@@ -209,9 +209,9 @@ proves every check can fail: it reads the name of each check the verifier judged
 makes the verifier print them), records which names a fixture made fail, and fails when a check that ran
 was never made to fail. A check that only ever passes cannot be told apart from one that tests nothing,
 which is how a check reading undefined capture groups kept passing here. Because that inventory only
-knows what ran, the suite also reads the verifier's source: every fixed piece of a check name written
-there must appear in a name that actually ran, so a check no mode reaches fails the suite with the line
-it sits on instead of sitting unused. Exit 0 when it passes, 1
+knows what ran, the verifier also reports the source line each check is written on, and the suite fails
+on any line of `verify-capture.js` with a `check`/`fail`/`pass` call that no run reached. That is line
+evidence rather than name matching: a name shared with a live check cannot hide a dead one. Exit 0 when it passes, 1
 when it does not, 2 on bad usage.
 
 With `--claims`, `--evidence` says the capture passed on the command line is the log 5.4.1 quotes: the
