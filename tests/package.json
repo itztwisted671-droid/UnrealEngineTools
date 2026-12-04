@@ -1,0 +1,15 @@
+{
+  "name": "unreal-engine-tools-preflight-checks",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lua VM harness for the pre-flight API checks in UEInfoScanner.LUA and UEAPIPreflightSelfTest.LUA",
+  "scripts": {
+    "syntax": "node syntax.js",
+    "test": "node preflight.js",
+    "check": "node syntax.js && node preflight.js"
+  },
+  "devDependencies": {
+    "fengari": "^0.1.5",
+    "luaparse": "^0.3.1"
+  }
+}
